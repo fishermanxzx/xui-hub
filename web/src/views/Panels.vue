@@ -9,6 +9,7 @@ import PanelCard from '../components/PanelCard.vue';
 import GlobeBlock from '../components/GlobeBlock.vue';
 import RoomList from '../components/RoomList.vue';
 import MultiSelect from '../components/MultiSelect.vue';
+import PanelRatioBatch from '../components/PanelRatioBatch.vue';
 import type { SelectOption } from '../components/Select.vue';
 import { panelIp } from '../customerQuery';
 import { panelRooms } from '../rooms';
@@ -193,6 +194,12 @@ const ipOptions = computed<SelectOption<string>[]>(() => {
 });
 const ipLabel = computed(() => (!pickedIps.value.length ? t('panels.allIps') : pickedIps.value.length === 1 ? pickedIps.value[0] : t('panels.ipsPicked', { n: pickedIps.value.length })));
 const filtering = computed(() => !!panelQ.value.trim() || !!pickedIps.value.length || !!pickedTags.value.length);
+// ---------- 批量改倍率 ----------
+const ratioOpen = ref(false);
+async function ratioDone() {
+  ratioOpen.value = false;
+  await load();
+}
 function clearFilters() {
   panelQ.value = '';
   pickedIps.value = [];
@@ -321,6 +328,7 @@ onUnmounted(() => clearInterval(timer));
         <button type="button" :class="{ on: view === 'cards' }" :aria-pressed="view === 'cards'" @click="setView('cards')">{{ t('rooms.viewCards') }}</button>
       </span>
       <button :aria-pressed="showGlobe" :disabled="!panels.length" @click="toggleGlobe">{{ showGlobe ? t('globe.hide') : t('globe.show') }}</button>
+      <button :disabled="!panels.length" :title="t('ratioBatch.title')" @click="ratioOpen = true">{{ t('ratioBatch.button') }}</button>
       <button :disabled="checking || !panels.length" @click="checkAll">{{ checking ? t('panels.checking') : t('panels.checkAll') }}</button>
       <button class="primary" @click="openForm(null)">{{ t('panels.add') }}</button>
     </div>
@@ -366,6 +374,11 @@ onUnmounted(() => clearInterval(timer));
     </div>
   </div>
   <div v-if="!panels.length" class="empty sheet">{{ t('panels.empty') }}</div>
+
+  <Modal v-if="ratioOpen" :title="t('ratioBatch.title')" @close="ratioOpen = false">
+    <!-- 有筛选时默认勾上筛出来的面板 -->
+    <PanelRatioBatch :panels="panels" :initial="filtering ? shownPanels.map((p) => p.id) : []" @done="ratioDone" />
+  </Modal>
 
   <Modal v-if="showForm" :title="editing ? t('panels.editTitle', { name: editing.name }) : t('panels.add')" @close="showForm = false">
     <form id="panel-form" class="form" @submit.prevent="submit">

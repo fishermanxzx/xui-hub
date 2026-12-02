@@ -170,6 +170,8 @@ Authorization: Bearer xh_……
 | POST | `/panels/:id/uninstall` | 卸载面板(过期了、不想要了的):从客户名下删掉这块面板上的线路,再把面板从这里移除。面板连得上时先删掉这些线路在面板上的客户端(中转 / 出口规则的路由一起去掉,入站和不是线路的客户端不动);连不上(读不到客户端列表)就直接删记录。连得上但没删完时返回 502、什么记录都不删,再调一次会接着删;body 带 `{ "force": true }` 不连面板、只删记录。返回 `name`、`lines`(删掉的线路条数)、`customers`(涉及几位客户)、`remote`(`deleted` 删了面板上的客户端 / `unreachable` 连不上只删了记录 / `skipped` 只删记录 / `none` 上面没线路)、`clients_deleted`、`error`(连不上的原因)。线路本期用掉的流量结转到客户身上;流量记录、面板的名字和倍率留着,流量页、自助页的每天用量照旧按它显示、计费;面板 id 不会给新面板用 |
 | DELETE | `/panels/:id` | 只删面板记录,面板上的客户端不动(有线路时要 `?force=1`,线路记录一起删);一般用上面的卸载 |
 | GET | `/panels/:id/ratio-preview?ratio=1.2` | 面板改成这个倍率之后,上面各位客户的已用会变成多少、谁会超额,只算不改:`ratio_before`、`ratio`、`customers`(每位 `id`、`name`、`quota_bytes`、`used_before`、`used_after`、`over_before`、`over_after`)、`over_after`(改完会从没超额变成超额的人数) |
+| POST | `/panels/ratio-preview` | 几块面板一起改成同一个倍率后的预览,只算不改。请求体 `panel_ids`(面板 id 数组)、`ratio`;返回 `ratio`、`panels`(每块 `id`、`name`、`ratio_before`)、`customers`、`over_after`(同上,几块一起算) |
+| POST | `/panels/batch-ratio` | 批量改流量倍率:`panel_ids` 这几块面板的倍率一起改成 `ratio`(一个事务,有一块不存在就都不改),上面客户的已用当场重算,再执行一次停用 / 恢复。返回 `ratio`、`changed`(倍率真的变了的面板 id;都已经是这个倍率时为空,也不动客户端)、`panels`(改完的面板)、`ops`(停用 / 恢复了哪些客户端) |
 | GET | `/panels/:id/inbounds` | 面板上的入站和客户端 |
 | GET | `/panels/:id/geodata/files` | 面板 Xray 目录里的 geo 库:`files` 每项有 `name`、`kind`(`site` 域名库 / `ip` IP 库)、`size`、`modifiedAt`、`categories`、`error`(解析不了时)。面板低于 3x-ui 3.7.0 时返回 `{ "supported": false }`,下面三个也一样 |
 | GET | `/panels/:id/geodata/categories?file=geosite.dat` | 一个库的全部分类:`items` 每项有 `code`、`entries`(条数)、`attributes`(如 `ads`、`cn`) |

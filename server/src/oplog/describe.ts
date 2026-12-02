@@ -17,6 +17,7 @@ const SKIP = new Set([
   'POST /panels/check',
   'POST /panels/:id/check',
   'POST /panels/:id/geodata/validate',
+  'POST /panels/ratio-preview',
   'POST /customers/:id/upstreams/refresh',
   'POST /socks/:id/check',
   'POST /socks-check-all',
@@ -37,6 +38,8 @@ export interface Before {
   name?: string;
   settings?: Settings;
   lines?: Line[];
+  /** 批量改倍率前的那几块面板 */
+  panels?: Panel[];
 }
 
 const GB = 1024 ** 3;
@@ -121,6 +124,7 @@ export function snapshot(db: DB, path: string, body: unknown): Before {
       break;
     case 'panels':
       if (id(1)) b.panel = getPanel(db, id(1));
+      if (segs[1] === 'batch-ratio' && Array.isArray((body as any)?.panel_ids)) b.panels = (body as any).panel_ids.slice(0, 1000).flatMap((x: unknown) => getPanel(db, Number(x)) ?? []);
       if (b.panel && segs[2] === 'clients' && segs[3]) {
         b.line = lineByEmail(db, b.panel.id, segs[3]);
         if (b.line) b.customer = getCustomer(db, b.line.customer_id);
@@ -423,6 +427,14 @@ export function describe(db: DB, action: string, b: Before, req: { body?: any; q
     case 'PATCH /panels/:id': {
       const after = b.panel && getPanel(db, b.panel.id);
       return changed(`修改面板${pname}`, b.panel && after ? panelDiff(db, b.panel, after) : [], null);
+    }
+    case 'POST /panels/batch-ratio': {
+      const list = b.panels ?? [];
+      const was = list.map((p) => `「${p.name}」${p.traffic_ratio}`);
+      const to = ok && typeof result?.ratio === 'number' ? result.ratio : body.ratio;
+      // 都已经是这个倍率、什么也没改的不记
+      if (ok && Array.isArray(result?.changed) && !result.changed.length) return null;
+      return S(`批量改流量倍率 → ${to}:${was.slice(0, 8).join('、')}${list.length > 8 ? ` 等 ${list.length} 块` : ''}`, null);
     }
     case 'DELETE /panels/:id':
       return S(`删除面板${pname}${req.query?.force === '1' ? '(连同上面的线路记录)' : ''}`, null);
