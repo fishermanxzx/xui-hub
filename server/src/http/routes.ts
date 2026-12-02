@@ -7,7 +7,7 @@ import type { DB } from '../db';
 import { createClient, type ClientAdmin } from '../clients/create';
 import { checkAllPanels, checkPanel, type PanelProbe } from '../panels/check';
 import { readPanelDetail, type PanelReader } from '../panels/inbounds';
-import { createPanel, deletePanel, getPanel, InputError, listPanels, toPanelView, updatePanel, validRatio, type Panel } from '../panels/repo';
+import { createPanel, deletePanel, getPanel, InputError, listPanels, setPanelsRatio, toPanelView, updatePanel, validRatio, type Panel } from '../panels/repo';
 import { uninstallPanel } from '../panels/uninstall';
 import {
   adjustUsage,
@@ -305,6 +305,36 @@ export function apiRouter(deps: RouteDeps): Router {
       const ratio = validRatio(req.query.ratio);
       const customers = previewPanelRatio(db, panel.id, ratio);
       return { ratio_before: panel.traffic_ratio, ratio, customers, over_after: customers.filter((c) => c.over_after && !c.over_before).length };
+    }),
+  );
+  // 批量改倍率:panel_ids 这几块面板的倍率一起改成 ratio。preview 只算不改(同 ratio-preview,几块一起算);
+  // batch-ratio 一个事务里改完,上面客户的已用当场重算,再执行一次停用 / 恢复
+  const panelIdsOf = (raw: unknown): number[] => {
+    if (!Array.isArray(raw) || !raw.length || raw.length > 1000) throw new InputError('panel_ids 要是 1 到 1000 个面板 id 的数组');
+    const ids = [...new Set(raw.map(Number))];
+    const bad = ids.find((id) => !Number.isInteger(id) || id <= 0 || !getPanel(db, id));
+    if (bad !== undefined) throw new InputError(`面板 ${raw.find((x: unknown) => Number(x) === bad)} 不存在`);
+    return ids;
+  };
+  r.post(
+    '/panels/ratio-preview',
+    wrap((req) => {
+      const ids = panelIdsOf(req.body?.panel_ids);
+      const ratio = validRatio(req.body?.ratio);
+      const customers = previewPanelRatio(db, ids, ratio);
+      return { ratio, panels: ids.map((id) => ({ id, name: getPanel(db, id)!.name, ratio_before: getPanel(db, id)!.traffic_ratio })), customers, over_after: customers.filter((c) => c.over_after && !c.over_before).length };
+    }),
+  );
+  r.post(
+    '/panels/batch-ratio',
+    wrap(async (req) => {
+      const ids = panelIdsOf(req.body?.panel_ids);
+      if (req.body?.ratio == null || req.body.ratio === '') throw new InputError('要给新的流量倍率 ratio');
+      const ratio = validRatio(req.body.ratio);
+      const before = setPanelsRatio(db, ids, ratio);
+      const changed = before.filter((p) => p.before !== ratio);
+      const ops = changed.length ? await enforceCustomers(db, deps.clientFor) : [];
+      return { ratio, changed: changed.map((p) => p.id), panels: ids.map((id) => view(getPanel(db, id)!)), ops };
     }),
   );
   // 续费:到期日顺延 months / days,填了 amount 就在账本记一笔关联这块面板的支出(见 ledger/renewAsset.ts)

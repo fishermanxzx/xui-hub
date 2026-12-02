@@ -451,11 +451,12 @@ export interface RatioPreviewRow {
   over_after: boolean;
 }
 
-/** 面板改成 ratio 之后,上面每位客户的已用会变成多少、谁会超额(线路现算,已经结转的不动) */
-export function previewPanelRatio(db: DB, panelId: number, ratio: number): RatioPreviewRow[] {
+/** 面板(一块或几块一起)改成 ratio 之后,上面每位客户的已用会变成多少、谁会超额(线路现算,已经结转的不动) */
+export function previewPanelRatio(db: DB, panelIds: number | number[], ratio: number): RatioPreviewRow[] {
+  const ids = new Set(Array.isArray(panelIds) ? panelIds : [panelIds]);
   const out: RatioPreviewRow[] = [];
   for (const c of listCustomers(db)) {
-    const mine = c.lines.filter((l) => l.panel_id === panelId);
+    const mine = c.lines.filter((l) => ids.has(l.panel_id));
     if (!mine.length) continue;
     const delta = mine.reduce((s, l) => s + billed(l.up, ratio) + billed(l.down, ratio) - l.used_up - l.used_down, 0);
     const used_after = Math.max(0, c.used + delta);

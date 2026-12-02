@@ -224,6 +224,23 @@ export function updatePanel(db: DB, id: number, patch: PanelInput): Panel {
 }
 
 /**
+ * 几块面板的流量倍率一起改成 ratio(一个事务里改,要么都改要么都不改)。返回改之前各块的倍率;
+ * 这些面板上客户的本期已用随之按新倍率现算,调用方再执行一次停用 / 恢复
+ */
+export function setPanelsRatio(db: DB, ids: number[], ratio: number): { id: number; name: string; before: number }[] {
+  const panels = ids.map((id) => {
+    const p = getPanel(db, id);
+    if (!p) throw new InputError(`面板 ${id} 不存在`);
+    return p;
+  });
+  const set = db.prepare('UPDATE panels SET traffic_ratio = ? WHERE id = ?');
+  db.transaction(() => {
+    for (const p of panels) set.run(ratio, p.id);
+  })();
+  return panels.map((p) => ({ id: p.id, name: p.name, before: p.traffic_ratio }));
+}
+
+/**
  * 删面板记录(只是不再接入,面板上的东西不动;要连面板上的客户端一起删用 uninstallPanel)。
  * 挂在它上面的客户线路记录会跟着删掉,所以有线路时要 force 才删。
  * 名字和流量倍率留到 removed_panels,流量记录不删,id 也不会给新面板用

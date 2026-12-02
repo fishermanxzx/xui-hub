@@ -772,6 +772,71 @@ test('客户已用:面板倍率算进额度;删线路后它的流量留在已用
   }
 });
 
+test('批量改面板倍率:先预览几块一起改后谁会超额,再一个事务改完、只执行一次停用 / 恢复;都已经是这个倍率不动;写错的 400', async () => {
+  const db = memoryDb();
+  const hk = addPanel(db, 'hk', 'https://1.1.1.1:2053/p');
+  const jp = addPanel(db, 'jp', 'https://2.2.2.2:2053/p');
+  const us = addPanel(db, 'us', 'https://3.3.3.3:2053/p');
+  const data = { hk: panel(), jp: panel(), us: panel() };
+  const { call, close } = await serve(db, data);
+  try {
+    const c = (await call('POST', '/customers', { name: '王五', quota_bytes: 5000 })).body;
+    const d = (await call('POST', '/customers', { name: '赵六', quota_bytes: 0 })).body;
+    await call('POST', `/customers/${c.id}/lines`, { kind: 'direct', panel_id: hk.id, inbound: { id: 7 } });
+    await call('POST', `/customers/${c.id}/lines`, { kind: 'direct', panel_id: jp.id, inbound: { id: 7 } });
+    await call('POST', `/customers/${d.id}/lines`, { kind: 'direct', panel_id: us.id, inbound: { id: 7 } });
+    data.hk.clients[0].traffic = { up: 0, down: 1000 };
+    data.jp.clients[0].traffic = { up: 0, down: 1500 };
+    data.us.clients[0].traffic = { up: 0, down: 800 };
+    await call('POST', '/sync');
+    const used = async (id: number) => (await call('GET', '/customers')).body.find((x: any) => x.id === id);
+    assert.equal((await used(c.id)).used, 2500);
+
+    // 预览:hk + jp 一起改成 2 → 王五 5000 ≥ 5000 会超额;赵六不在这两块上不列;只算不改
+    const pv = (await call('POST', '/panels/ratio-preview', { panel_ids: [hk.id, jp.id], ratio: 2 })).body;
+    assert.deepEqual(pv, {
+      ratio: 2,
+      panels: [{ id: hk.id, name: 'hk', ratio_before: 1 }, { id: jp.id, name: 'jp', ratio_before: 1 }],
+      over_after: 1,
+      customers: [{ id: c.id, name: '王五', quota_bytes: 5000, used_before: 2500, used_after: 5000, over_before: false, over_after: true }],
+    });
+    assert.equal((await used(c.id)).used, 2500);
+
+    // 真改:三块一起改成 2;王五超额马上停用两条线路;赵六不限额照常
+    const r = (await call('POST', '/panels/batch-ratio', { panel_ids: [hk.id, jp.id, us.id], ratio: 2 })).body;
+    assert.deepEqual([r.ratio, r.changed, r.panels.map((p: any) => p.traffic_ratio)], [2, [hk.id, jp.id, us.id], [2, 2, 2]]);
+    assert.deepEqual(r.ops.map((o: any) => [o.action, o.ok]), [['disable', true], ['disable', true]]);
+    assert.deepEqual([(await used(c.id)).used, (await used(c.id)).state, (await used(d.id)).used], [5000, 'over_quota', 1600]);
+    // 操作日志:写清改之前各块的倍率;预览不记
+    const rows = listOpLog(db).rows.map((x) => x.summary);
+    assert.equal(rows[0], '批量改流量倍率 → 2:「hk」1、「jp」1、「us」1');
+    assert.ok(!rows.some((x) => x.includes('ratio-preview')));
+    const n = listOpLog(db).rows.length;
+
+    // 都已经是 2:什么也不改、不动客户端
+    const same = (await call('POST', '/panels/batch-ratio', { panel_ids: [hk.id, jp.id], ratio: 2 })).body;
+    assert.deepEqual([same.changed, same.ops], [[], []]);
+    assert.equal(listOpLog(db).rows.length, n);
+    // 改回 1:恢复
+    const back = (await call('POST', '/panels/batch-ratio', { panel_ids: [hk.id, jp.id], ratio: 1 })).body;
+    assert.deepEqual([back.changed, back.ops.map((o: any) => o.action), (await used(c.id)).state], [[hk.id, jp.id], ['enable', 'enable'], 'active']);
+
+    // 写错的:倍率不对 / 没给、面板不存在、没给面板;有一块不存在时一块都不改
+    for (const body of [
+      { panel_ids: [hk.id], ratio: 0 },
+      { panel_ids: [hk.id] },
+      { panel_ids: [hk.id, 999], ratio: 3 },
+      { panel_ids: [], ratio: 3 },
+      { ratio: 3 },
+    ])
+      assert.equal((await call('POST', '/panels/batch-ratio', body)).status, 400, JSON.stringify(body));
+    assert.equal((await call('POST', '/panels/ratio-preview', { panel_ids: [999], ratio: 2 })).status, 400);
+    assert.deepEqual((await call('GET', '/panels')).body.map((p: any) => p.traffic_ratio), [1, 1, 2]);
+  } finally {
+    await close();
+  }
+});
+
 test('流量统计接口:exclude=面板 id 逗号分隔,这些面板的流量不算;customers=只算这些客户的;写错报 400', async () => {
   const db = memoryDb();
   const p1 = addPanel(db, 'p1');

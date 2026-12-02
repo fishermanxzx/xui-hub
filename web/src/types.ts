@@ -74,6 +74,14 @@ export interface RatioPreview {
   customers: { id: number; name: string; quota_bytes: number; used_before: number; used_after: number; over_before: boolean; over_after: boolean }[];
 }
 
+/** 几块面板一起改倍率前的预览 */
+export interface BatchRatioPreview {
+  ratio: number;
+  panels: { id: number; name: string; ratio_before: number }[];
+  over_after: number;
+  customers: RatioPreview['customers'];
+}
+
 export interface PanelClient {
   email: string;
   enable: boolean;
