@@ -17,6 +17,7 @@ import ExitSwap from '../components/ExitSwap.vue';
 import CustomerFilters from '../components/CustomerFilters.vue';
 import { fromRow, toRow, type RuleRow } from '../ruleRows';
 import CustomerRenew from '../components/CustomerRenew.vue';
+import CustomerVisits from '../components/CustomerVisits.vue';
 import Select, { type SelectOption } from '../components/Select.vue';
 import ActionMenu, { type MenuItem } from '../components/ActionMenu.vue';
 import { CUSTOMER_SORTS, exitIps, lastOnline, lineExitIps, matchState, panelsTagged, queryCustomers, type CustomerQuery, type CustomerSort } from '../customerQuery';
@@ -334,6 +335,7 @@ async function syncNow() {
 const topoFor = ref<Customer | null>(null);
 /** 流量趋势弹窗 */
 const trafficFor = ref<Customer | null>(null);
+const visitsFor = ref<Customer | null>(null);
 
 // ---------- 订阅 ----------
 const qrFor = ref<Customer | null>(null);
@@ -1029,6 +1031,7 @@ async function enableLine(c: Customer, l: Line) {
 /** 客户的「⋯」菜单:不常用的操作 */
 const customerMenu = (c: Customer): MenuItem[] => [
   { label: t('customers.trafficTrend'), run: () => (trafficFor.value = c) },
+  { label: t('visits.menu'), run: () => (visitsFor.value = c) },
   { label: t('customers.topology'), run: () => (topoFor.value = c), disabled: !c.lines.length },
   { label: t('customers.swapExit'), run: () => (swapFor.value = c), disabled: !c.lines.length },
   { label: t('customers.exitAll'), run: () => (exitFor.value = { customer: c, lines: c.lines }), disabled: !c.lines.length },
@@ -1552,6 +1555,10 @@ function exitText(l: Line): string {
 
   <Modal v-if="trafficFor" :title="t('customers.trafficTrendTitle', { name: trafficFor.name })" wide @close="trafficFor = null">
     <CustomerTraffic :customer="trafficFor" />
+  </Modal>
+
+  <Modal v-if="visitsFor" :title="t('visits.title', { name: visitsFor.name })" wide @close="visitsFor = null">
+    <CustomerVisits :customer="visitsFor" :panels="panels" />
   </Modal>
 
   <Modal v-if="topoFor" :title="t('customers.topoTitle', { name: topoFor.name })" wide @close="topoFor = null">

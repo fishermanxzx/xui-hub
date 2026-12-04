@@ -34,6 +34,7 @@ import { checkAllPanels } from './panels/check';
 import { listPanels, type Panel } from './panels/repo';
 import { getSettings } from './settings';
 import { noOverlap } from './util';
+import { pruneVisits } from './visits/repo';
 import { XUIClient } from './xui/client';
 
 // 数据库含面板 token:新建文件只给当前用户读写
@@ -195,6 +196,7 @@ const check = noOverlap(async () => {
     pruneDevices(db, now);
     pruneNotified(db, now);
     pruneTraffic(db, now);
+    pruneVisits(db, now);
     pruneOpLog(db, now);
   } catch (e) {
     console.error('同步失败', e);

@@ -45,6 +45,8 @@ export interface Panel {
   geo_ip: string;
   geo_at: number;
   geo_error: string;
+  /** 面板的 Xray 现在记不记访问日志(每次检查跟着面板更新),null = 还没读到 */
+  access_log: boolean | null;
 }
 
 /** line_count:挂在这块面板上的客户线路数;exit_line_count:旧版本留下的、以它为出口的线路数 */
@@ -93,7 +95,7 @@ function parseTags(v: unknown): string[] {
     return [];
   }
 }
-const toPanel = (row: any): Panel => ({ ...row, tags: parseTags(row.tags), traffic_ratio: row.traffic_ratio ?? 1, geo_manual: !!row.geo_manual });
+const toPanel = (row: any): Panel => ({ ...row, tags: parseTags(row.tags), traffic_ratio: row.traffic_ratio ?? 1, geo_manual: !!row.geo_manual, access_log: row.access_log == null ? null : !!row.access_log });
 
 /** 手动填的位置:纬度 -90~90、经度 -180~180,地点名最多 40 字;null / 空 = 不手动填(按 IP 自动查) */
 export function validLocation(value: unknown): { lat: number; lng: number; city: string } | null {

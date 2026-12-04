@@ -456,6 +456,8 @@ export function describe(db: DB, action: string, b: Before, req: { body?: any; q
       return S(`把面板${pname}上 ${typeof result?.changed === 'number' ? result.changed : ''} 条线路的节点名改成跟着面板的「${b.panel?.node_name ?? ''}」`, null);
     case 'POST /panels/:id/restart':
       return S(`重启面板${pname}`, null);
+    case 'PUT /panels/:id/access-log':
+      return S(`${body.enabled ? '开启' : '关闭'}面板${pname}的访问日志`, null);
     case 'POST /panels/:id/update':
       return S(`更新面板${pname}的 3x-ui`, null);
     case 'POST /panels/:id/clients':

@@ -10,6 +10,7 @@ import GlobeBlock from '../components/GlobeBlock.vue';
 import RoomList from '../components/RoomList.vue';
 import MultiSelect from '../components/MultiSelect.vue';
 import PanelRatioBatch from '../components/PanelRatioBatch.vue';
+import AccessLogPanels from '../components/AccessLogPanels.vue';
 import type { SelectOption } from '../components/Select.vue';
 import { panelIp } from '../customerQuery';
 import { panelRooms } from '../rooms';
@@ -200,6 +201,8 @@ async function ratioDone() {
   ratioOpen.value = false;
   await load();
 }
+// ---------- 访问日志 ----------
+const logOpen = ref(false);
 function clearFilters() {
   panelQ.value = '';
   pickedIps.value = [];
@@ -329,6 +332,7 @@ onUnmounted(() => clearInterval(timer));
       </span>
       <button :aria-pressed="showGlobe" :disabled="!panels.length" @click="toggleGlobe">{{ showGlobe ? t('globe.hide') : t('globe.show') }}</button>
       <button :disabled="!panels.length" :title="t('ratioBatch.title')" @click="ratioOpen = true">{{ t('ratioBatch.button') }}</button>
+      <button :disabled="!panels.length" @click="logOpen = true">{{ t('accessLog.title') }}</button>
       <button :disabled="checking || !panels.length" @click="checkAll">{{ checking ? t('panels.checking') : t('panels.checkAll') }}</button>
       <button class="primary" @click="openForm(null)">{{ t('panels.add') }}</button>
     </div>
@@ -378,6 +382,10 @@ onUnmounted(() => clearInterval(timer));
   <Modal v-if="ratioOpen" :title="t('ratioBatch.title')" @close="ratioOpen = false">
     <!-- 有筛选时默认勾上筛出来的面板 -->
     <PanelRatioBatch :panels="panels" :initial="filtering ? shownPanels.map((p) => p.id) : []" @done="ratioDone" />
+  </Modal>
+
+  <Modal v-if="logOpen" :title="t('accessLog.title')" @close="logOpen = false">
+    <AccessLogPanels :panels="panels" @panels="panels = $event" />
   </Modal>
 
   <Modal v-if="showForm" :title="editing ? t('panels.editTitle', { name: editing.name }) : t('panels.add')" @close="showForm = false">

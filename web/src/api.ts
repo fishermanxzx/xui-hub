@@ -1,4 +1,4 @@
-import type { UninstallResult, AssetRenewal, AssetRenewInput, PanelRule, EntryInput, LedgerEntry, OpLog, Payment, RenewInput, RemoteBackups, RemoteResult, UpdateInfo, TrafficBy, TrafficReport, ApiToken, BackupInfo, OAuthGrant, ClientProtocol, CreatedClient, Customer, CustomerInput, EnforceOp, ImportResult, Line, OpenedLine, OpenLineInput, Panel, PanelDetail, PanelInput, PanelVersions, RatioPreview, BatchRatioPreview, Settings, Socks, SocksInput, SubDevice, SubFetch, SubTemplate, UpdateStatus, LineRule, GeoCategory, GeoEntry, GeoFile, GeoIssue, GeoKind, LineExitTarget } from './types';
+import type { UninstallResult, AssetRenewal, AssetRenewInput, PanelRule, EntryInput, LedgerEntry, OpLog, Payment, RenewInput, RemoteBackups, RemoteResult, UpdateInfo, TrafficBy, TrafficReport, ApiToken, BackupInfo, OAuthGrant, ClientProtocol, CreatedClient, Customer, CustomerInput, EnforceOp, ImportResult, Line, OpenedLine, OpenLineInput, Panel, PanelDetail, PanelInput, PanelVersions, RatioPreview, BatchRatioPreview, Settings, Socks, SocksInput, SubDevice, SubFetch, SubTemplate, UpdateStatus, Visit, LineRule, GeoCategory, GeoEntry, GeoFile, GeoIssue, GeoKind, LineExitTarget } from './types';
 import { locale } from './i18n';
 
 let onUnauthorized: (() => void) | null = null;
@@ -87,6 +87,8 @@ export const api = {
   panelVersions: (id: number) => call<PanelVersions>('GET', `/api/panels/${id}/versions`),
   /** 重启面板和 Xray 内核,等两个都恢复才返回 */
   restartPanel: (id: number) => call<Panel>('POST', `/api/panels/${id}/restart`),
+  /** 开 / 关面板的 Xray 访问日志,会重启 Xray */
+  setAccessLog: (id: number, enabled: boolean) => call<Panel>('PUT', `/api/panels/${id}/access-log`, { enabled }),
   /** 切换 Xray 内核版本,面板会重启 Xray */
   installXray: (id: number, version: string) => call<Panel>('POST', `/api/panels/${id}/xray/${encodeURIComponent(version)}`),
   /** 让面板升级自己;之后轮询 updateStatus */
@@ -134,6 +136,8 @@ export const api = {
   /** 删掉一台设备,名额让出来 */
   deleteDevice: (id: number, deviceId: number) => call('DELETE', `/api/customers/${id}/devices/${deviceId}`),
   subFetches: (id: number) => call<{ days: number; rows: SubFetch[] }>('GET', `/api/customers/${id}/sub-fetches`),
+  /** 客户访问了哪些网站,新的在前 */
+  visits: (id: number, q: string, offset: number) => call<{ days: number; rows: Visit[]; more: boolean }>('GET', `/api/customers/${id}/visits?${new URLSearchParams({ q, offset: String(offset) })}`),
   /** 立即同步全部面板并执行额度 / 到期 */
   syncNow: () => call<{ ops: EnforceOp[] }>('POST', '/api/sync'),
   /** 先删掉客户在各面板上的 client(删不掉的列在 failed 里),再删客户 */

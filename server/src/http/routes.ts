@@ -57,6 +57,7 @@ import { replayGuard } from './replay';
 import { clientIp } from '../subscription/fetchLog';
 import type { Updater } from '../update';
 import { errorText, mapLimit, panelKey, serial, using } from '../util';
+import { listVisits, recordAccessLog, switchAccessLog } from '../visits/repo';
 import { XUIError, type GeoCategory, type GeoEntry, type GeoFile, type GeoIssue, type GeoKind, type GeoPage } from '../xui/client';
 import { isGeoUnsupported, validateTokens } from '../lines/geodata';
 import { LoginLimiter, passwordMatches, readCookie, SESSION_COOKIE, SESSION_MAX_AGE_MS, sessionCookie, sessionKeys, signSession, verifySession } from './auth';
@@ -495,6 +496,23 @@ export function apiRouter(deps: RouteDeps): Router {
       return view(await checkPanel(db, panel, deps.clientFor(panel)));
     }),
   );
+  // 开 / 关面板的 Xray 访问日志(客户的访问记录从这来);已经是这个状态就不动,不重启。
+  // 状态以 3x-ui 为准:记的是改完读回来的,成没成都再同步一遍
+  r.put(
+    '/panels/:id/access-log',
+    wrap(async (req) => {
+      const panel = panelOf(req);
+      const on = req.body?.enabled;
+      if (typeof on !== 'boolean') throw new InputError('enabled 要是 true 或 false');
+      try {
+        recordAccessLog(db, panel.id, await serial(panelKey(panel.id), () => withClient(panel, (client) => switchAccessLog(client, on))));
+      } finally {
+        // 排在正在跑的检查后面,免得它用改之前读到的状态盖掉
+        await checkPanel(db, panel, deps.clientFor(panel));
+      }
+      return view(getPanel(db, panel.id)!);
+    }),
+  );
   // 升级面板:面板自己在后台跑升级脚本,这里拿到 runId;前端轮询 update-status
   r.post(
     '/panels/:id/update',
@@ -589,6 +607,15 @@ export function apiRouter(deps: RouteDeps): Router {
   r.get('/customers/:id/devices', wrap((req) => listDevices(db, plainCustomer(idParam(req)).id)));
   r.delete('/customers/:id/devices/:did', wrap((req) => void deleteDevice(db, idParam(req), Number(req.params.did))));
   r.get('/customers/:id/sub-fetches', wrap((req) => ({ days: deps.subLogDays, rows: listSubFetches(db, customerOf(idParam(req)).id) })));
+  // 客户访问了哪些网站(面板开了访问日志才有),新的在前,一次 200 行
+  r.get(
+    '/customers/:id/visits',
+    wrap((req) => {
+      const offset = Number(req.query.offset ?? 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError('offset 要是不小于 0 的整数');
+      return listVisits(db, plainCustomer(idParam(req)).id, { q: String(req.query.q ?? ''), offset });
+    }),
+  );
   /** 自定义模板地址(新填的 / 改了的)保存前试拉一次,取不到或不是模板就不让存 */
   const checkTemplate = async (input: unknown, current = '') => {
     if (input === undefined) return;
