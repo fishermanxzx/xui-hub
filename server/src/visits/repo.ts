@@ -25,9 +25,9 @@ export const accessLogOn = (xray: any): boolean => {
   return typeof path === 'string' && path !== '' && path !== 'none';
 };
 
-/** 在面板上开 / 关访问日志:改 Xray 配置里的 log.access 并重启 Xray,读回核对,没成就改回去。已经是这个状态的不动 */
-export async function switchAccessLog(admin: RouteAdmin, on: boolean): Promise<void> {
-  await editXrayChecked(
+/** 在面板上开 / 关访问日志:改 Xray 配置里的 log.access 并重启 Xray,读回核对,没成就改回去。已经是这个状态的不动。返回读回来的状态 */
+export async function switchAccessLog(admin: RouteAdmin, on: boolean): Promise<boolean> {
+  const back = await editXrayChecked(
     admin,
     (xray) => {
       if (!Array.isArray(xray.outbounds) || !xray.outbounds.length) throw new Error('读到的 Xray 配置不完整(没有出站)');
@@ -37,8 +37,10 @@ export async function switchAccessLog(admin: RouteAdmin, on: boolean): Promise<v
       if (accessLogOn(back) !== on) throw new Error('改完读回来,访问日志的开关不对');
     },
   );
+  return accessLogOn(back);
 }
 
+/** 记下 3x-ui 现在的状态;on 只能是从面板读到的,以 3x-ui 为准 */
 export function recordAccessLog(db: DB, panelId: number, on: boolean): void {
   db.prepare('UPDATE panels SET access_log = ? WHERE id = ?').run(on ? 1 : 0, panelId);
 }

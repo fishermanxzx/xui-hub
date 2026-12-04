@@ -496,17 +496,21 @@ export function apiRouter(deps: RouteDeps): Router {
       return view(await checkPanel(db, panel, deps.clientFor(panel)));
     }),
   );
-  // 开 / 关面板的 Xray 访问日志(客户的访问记录从这来);已经是这个状态就不动,不重启
+  // 开 / 关面板的 Xray 访问日志(客户的访问记录从这来);已经是这个状态就不动,不重启。
+  // 状态以 3x-ui 为准:记的是改完读回来的,成没成都再同步一遍
   r.put(
     '/panels/:id/access-log',
     wrap(async (req) => {
       const panel = panelOf(req);
       const on = req.body?.enabled;
       if (typeof on !== 'boolean') throw new InputError('enabled 要是 true 或 false');
-      await serial(panelKey(panel.id), () => withClient(panel, (client) => switchAccessLog(client, on)));
-      recordAccessLog(db, panel.id, on);
-      // 再同步一遍:排在正在跑的检查后面,免得它用改之前读到的状态盖掉
-      return view(await checkPanel(db, panel, deps.clientFor(panel)));
+      try {
+        recordAccessLog(db, panel.id, await serial(panelKey(panel.id), () => withClient(panel, (client) => switchAccessLog(client, on))));
+      } finally {
+        // 排在正在跑的检查后面,免得它用改之前读到的状态盖掉
+        await checkPanel(db, panel, deps.clientFor(panel));
+      }
+      return view(getPanel(db, panel.id)!);
     }),
   );
   // 升级面板:面板自己在后台跑升级脚本,这里拿到 runId;前端轮询 update-status

@@ -197,7 +197,7 @@ createServer((req, res) => {
   let m0;
   if (p === '/api/session') return json({ auth_required: true, logged_in: true });
   if (p === '/api/customers') return json(customers);
-  if (p === '/api/panels' || p === '/api/panels/geo') return json(panels);
+  if (p === '/api/panels' || p === '/api/panels/geo' || p === '/api/panels/check') return json(panels);
   if (p === '/api/socks' || p === '/api/socks/geo') return json(socks);
   if (p === '/api/payments') return json(payments);
   if ((m0 = p.match(/^\/api\/customers\/(\d+)\/payments$/))) return json(payments.filter((x) => x.customer_id === Number(m0[1])));

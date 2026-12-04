@@ -203,7 +203,6 @@ async function ratioDone() {
 }
 // ---------- 访问日志 ----------
 const logOpen = ref(false);
-const replacePanel = (p: Panel) => (panels.value = panels.value.map((x) => (x.id === p.id ? p : x)));
 function clearFilters() {
   panelQ.value = '';
   pickedIps.value = [];
@@ -386,7 +385,7 @@ onUnmounted(() => clearInterval(timer));
   </Modal>
 
   <Modal v-if="logOpen" :title="t('accessLog.title')" @close="logOpen = false">
-    <AccessLogPanels :panels="panels" @changed="replacePanel" />
+    <AccessLogPanels :panels="panels" @panels="panels = $event" />
   </Modal>
 
   <Modal v-if="showForm" :title="editing ? t('panels.editTitle', { name: editing.name }) : t('panels.add')" @close="showForm = false">

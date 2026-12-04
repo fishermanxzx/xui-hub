@@ -122,6 +122,11 @@ test('面板的日志状态跟着 3x-ui 走;在 xui-hub 开 / 关会写回面板
     d.fail = { updateXray: '连接失败:超时' };
     assert.equal((await call('PUT', `/panels/${panel.id}/access-log`, { enabled: false })).status, 500);
     assert.equal(getPanel(db, panel.id)!.access_log, true);
+    // 以 3x-ui 为准:那边刚被人关了,这边点开启又没成,记的是 3x-ui 现在的「关」
+    d.xray.log.access = 'none';
+    assert.equal((await call('PUT', `/panels/${panel.id}/access-log`, { enabled: true })).status, 500);
+    assert.equal(getPanel(db, panel.id)!.access_log, false);
+    d.xray.log.access = './access.log';
     d.fail = {};
     const off = await call('PUT', `/panels/${panel.id}/access-log`, { enabled: false });
     assert.deepEqual([off.body.access_log, d.xray.log.access, d.restarts], [false, 'none', 2]);
