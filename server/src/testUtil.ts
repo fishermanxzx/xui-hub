@@ -3,6 +3,7 @@
 import { openDb, type DB } from './db';
 import type { PanelClient } from './http/routes';
 import { createPanel, type Panel } from './panels/repo';
+import { accessLogOn, type AccessEntry } from './visits/repo';
 import { XUIError, type GeoCategory, type GeoEntry, type GeoIssue, type GeoKind } from './xui/client';
 
 export function memoryDb(): DB {
@@ -34,6 +35,8 @@ export type FakePanel = {
   update?: { channel: string; current: string; latest: string; available: boolean } | null;
   /** 面板的 geo 库:库名 → 分类(条目可选);不给 = 面板太老、没有 geo 接口(404) */
   geo?: Record<string, { kind: GeoKind; categories: (GeoCategory & { items?: GeoEntry[] })[] }>;
+  /** 访问日志(旧的在前) */
+  accessLog?: AccessEntry[];
   /** 收到的核对请求 */
   geoChecks?: { kind: GeoKind; tokens: string[] }[];
 };
@@ -101,6 +104,7 @@ export function fakePanels(data: Record<string, FakePanel>) {
         if (d.slow) await new Promise((r) => setTimeout(r, d.slow));
         return { xraySetting };
       },
+      accessLog: async (count) => (accessLogOn(d.xray) ? (d.accessLog ?? []).slice(-count) : []),
       updateXray: async (x: any) => void (d.xray = structuredClone(x)),
       restartXray: async () => void d.restarts++,
       serverStatus: async () => ({ panelVersion: '3.0.0', xrayVersion: '25.1.1', xrayState: 'running', xrayError: '' }),

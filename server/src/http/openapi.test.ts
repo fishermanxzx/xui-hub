@@ -45,7 +45,7 @@ test('API 令牌:明文只给一次、库里只有哈希;带令牌能调客户�
     assert.deepEqual([created.status, created.body.name, typeof created.body.sub_token], [200, '小王', 'string']);
     assert.equal((await call('GET', '/customers', undefined, auth)).body.length, 1);
     assert.ok(listTokens(db)[0].last_used_at);
-    for (const [m, p] of [['GET', '/settings'], ['GET', '/backup'], ['POST', '/restore'], ['GET', '/tokens'], ['POST', '/tokens'], ['DELETE', `/tokens/${made.id}`]] as const) {
+    for (const [m, p] of [['GET', '/settings'], ['GET', '/backup'], ['POST', '/restore'], ['GET', '/tokens'], ['POST', '/tokens'], ['DELETE', `/tokens/${made.id}`], ['GET', '/Settings'], ['GET', `/customers/${created.body.id}/visits`], ['GET', `/Customers/${created.body.id}/Visits/`]] as const) {
       const res = await call(m, p, m === 'POST' ? {} : undefined, auth);
       assert.deepEqual([p, res.status], [p, 403]);
     }

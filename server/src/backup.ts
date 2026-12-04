@@ -17,12 +17,20 @@ export function backupName(now = Date.now()): string {
   return `xui-hub-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.db`;
 }
 
-/** 当前数据库的完整拷贝(WAL 里没落盘的也包含) */
+/** 当前数据库的完整拷贝(WAL 里没落盘的也包含),只去掉客户的访问记录:备份会传到 Telegram / 对象存储,不带客户的上网记录出去 */
 export async function backupBuffer(db: DB): Promise<Buffer> {
   const dir = mkdtempSync(join(tmpdir(), 'xui-hub-backup-'));
   const file = join(dir, 'backup.db');
   try {
     await db.backup(file);
+    const copy = new Database(file);
+    try {
+      copy.pragma('journal_mode = DELETE');
+      // 删完 VACUUM,删掉的内容才不会留在文件的空闲页里
+      if (copy.prepare('DELETE FROM visits').run().changes) copy.exec('VACUUM');
+    } finally {
+      copy.close();
+    }
     return readFileSync(file);
   } finally {
     rmSync(dir, { recursive: true, force: true });

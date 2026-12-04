@@ -7,6 +7,7 @@ import { xrayConfig } from '../xui/json';
 import type { DB } from '../db';
 import { recordTraffic } from '../traffic/daily';
 import { errorText, mapLimit, serial, using } from '../util';
+import { accessLogOn, recordAccessLog, syncVisits, type AccessEntry } from '../visits/repo';
 import { normalizeClients } from '../xui/normalize';
 import { getPanel, listPanels, recordCheck, recordIp, type Panel } from './repo';
 
@@ -15,8 +16,10 @@ export interface PanelProbe {
   listClients(): Promise<any[]>;
   /** 可选:面板版本与 Xray 状态,读不到不算检查失败 */
   serverStatus?(): Promise<{ panelVersion: string; xrayVersion: string; xrayState: string; xrayError: string }>;
-  /** 可选:Xray 配置(看线路实际从哪些出口出去),读不到不算检查失败 */
+  /** 可选:Xray 配置(看线路实际从哪些出口出去、记不记访问日志),读不到不算检查失败 */
   xraySettings?(): Promise<unknown>;
+  /** 可选:最近 count 条访问日志,读不到不算检查失败 */
+  accessLog?(count: number): Promise<AccessEntry[]>;
   /** 可选:面板地址的 IP(域名就解析),拿不到返回 null,不影响检查 */
   hostIp?(): Promise<string | null>;
   close?(): Promise<void>;
@@ -36,17 +39,19 @@ function readPanel(db: DB, panel: Panel, probe: PanelProbe, now: number): Promis
     // 和读面板同时解析;连不上时也记,通知里好知道是哪台
     const ip = probe.hostIp?.().catch(() => null);
     try {
-      // 这块面板上有线路时才读 Xray 配置
-      const hasLines = linesOnPanel(db, panel.id).length > 0;
       const [inbounds, raw, status, xray] = await Promise.all([
         probe.listInbounds(),
         probe.listClients(),
         probe.serverStatus?.().catch(() => null),
-        hasLines && probe.xraySettings ? probe.xraySettings().catch(() => null) : null,
+        probe.xraySettings?.().catch(() => null),
       ]);
       const clients = normalizeClients(raw, inbounds);
       syncLines(db, panel.id, clients, now);
-      if (xray) syncRoutes(db, panel.id, inbounds, xrayConfig(xray), now);
+      const config = xray ? xrayConfig(xray) : null;
+      if (config) {
+        syncRoutes(db, panel.id, inbounds, config, now);
+        recordAccessLog(db, panel.id, accessLogOn(config));
+      }
       recordTraffic(db, panel.id, clients, now);
       recordCheck(
         db,
@@ -61,6 +66,9 @@ function readPanel(db: DB, panel: Panel, probe: PanelProbe, now: number): Promis
         },
         now,
       );
+      // 面板开着访问日志、上面有客户线路:记下客户新访问了哪些网站
+      if (config && accessLogOn(config) && probe.accessLog && linesOnPanel(db, panel.id).length)
+        await syncVisits(db, panel.id, (n) => probe.accessLog!(n)).catch((e) => console.error(`读面板「${panel.name}」的访问日志失败:${errorText(e)}`));
     } catch (e) {
       recordCheck(db, panel.id, { ok: false, error: errorText(e) }, now);
     }

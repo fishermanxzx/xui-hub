@@ -423,6 +423,25 @@ export const MIGRATIONS: string[] = [
     removed_at    INTEGER NOT NULL
   );
   `,
+  `
+  -- 35:客户的访问记录(visits/repo.ts)。panels.access_log = 面板的 Xray 现在记不记访问日志(跟着面板走),NULL = 还没读到。
+  -- visits:一位客户在一小时(hour = 毫秒 / 3600000)里从一块面板访问了哪个网站、几次;
+  -- visit_cursors:每块面板的日志读到哪了(微秒)
+  ALTER TABLE panels ADD COLUMN access_log INTEGER;
+  CREATE TABLE visits (
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    hour        INTEGER NOT NULL,
+    host        TEXT NOT NULL,
+    panel_id    INTEGER NOT NULL,
+    hits        INTEGER NOT NULL,
+    last_at     INTEGER NOT NULL,
+    PRIMARY KEY (customer_id, hour, host, panel_id)
+  ) WITHOUT ROWID;
+  CREATE TABLE visit_cursors (
+    panel_id INTEGER PRIMARY KEY REFERENCES panels(id) ON DELETE CASCADE,
+    at       INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {

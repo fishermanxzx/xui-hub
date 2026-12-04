@@ -191,6 +191,11 @@ export class XUIClient {
     return { runId: String(o?.runId ?? ''), state: String(o?.state ?? 'pending'), exitCode: Number(o?.exitCode ?? 0) };
   }
 
+  /** 最近 count 条 Xray 访问日志(被拦截的不要);面板没开访问日志时是空的 */
+  async accessLog(count: number): Promise<{ DateTime?: string; ToAddress?: string; Email?: string }[]> {
+    return (await this.req<any[]>('POST', `/server/xraylogs/${count}`, new URLSearchParams({ filter: '', showDirect: 'true', showBlocked: 'false', showProxy: 'true' }))) ?? [];
+  }
+
   /** 读取 Xray 模板(接口是 POST,但只读);返回 { xraySetting: <JSON 字符串>, outboundTestUrl, ... } */
   xraySettings(): Promise<unknown> {
     return this.req('POST', '/xray/');

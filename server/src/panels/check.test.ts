@@ -124,24 +124,19 @@ test('检查全部面板:一块连不上不影响别的,结果按名称排,连�
   assert.deepEqual(Object.values(probes).map((p) => p.closed), [1, 1, 1]);
 });
 
-test('同步时读面板的 Xray 路由,记下每条线路实际的出口;读不到 Xray 配置不算失败、留着上次的;面板上没有线路时不读', async () => {
+test('同步时读面板的 Xray 路由,记下每条线路实际的出口;读不到 Xray 配置不算失败、留着上次的', async () => {
   const db = memoryDb();
   const a = addPanel(db, 'a');
-  let reads = 0;
   const xray = {
     outbounds: [{ tag: 'direct', protocol: 'freedom' }, { tag: 'us', protocol: 'socks', settings: { servers: [{ address: '198.51.100.9', port: 1080 }] } }],
     routing: { rules: [{ inboundTag: ['in-443'], user: ['zhang'], domain: ['geosite:netflix'], outboundTag: 'us' }] },
   };
-  const probe = (over: Partial<PanelProbe> = {}) => fakeProbe([client('zhang')], { xraySettings: async () => (reads++, { xraySetting: JSON.stringify(xray) }), ...over });
-  await checkPanel(db, a, probe(), 100);
-  assert.equal(reads, 0);
-
+  const probe = (over: Partial<PanelProbe> = {}) => fakeProbe([client('zhang')], { xraySettings: async () => ({ xraySetting: JSON.stringify(xray) }), ...over });
   const sockId = createSocks(db, { name: '美国', address: '198.51.100.9:1080' });
   const id = createCustomer(db, { name: '张三' });
   const line = addLine(db, { customer_id: id, kind: 'direct', panel_id: a.id, inbound_id: 1, inbound_remark: 'v1', protocol: 'vless', email: 'zhang' });
   assert.equal(getLine(db, line.id)!.routes, null);
   await checkPanel(db, a, probe(), 200);
-  assert.equal(reads, 1);
   const got = getLine(db, line.id)!;
   assert.equal(got.routes_at, 200);
   assert.deepEqual(got.routes, [

@@ -38,6 +38,17 @@ export interface Panel {
   geo_country: string;
   geo_manual: boolean;
   geo_error: string;
+  /** 面板的 Xray 现在记不记访问日志,null = 还没读到 */
+  access_log: boolean | null;
+}
+
+/** 客户的访问记录:一小时里同一个网站合成一行 */
+export interface Visit {
+  host: string;
+  hits: number;
+  last_at: number;
+  panel_id: number;
+  panel_name: string;
 }
 
 /** 现从面板取的版本信息 */

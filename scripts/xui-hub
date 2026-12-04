@@ -305,7 +305,7 @@ backup() {
   local dest="${1:-$ETC/backup}" file
   mkdir -p "$dest"
   file="$dest/xui-hub-$(date +%Y%m%d-%H%M).db"
-  (cd "$DIR/server" && "$DIR/bin/node" -e "require('better-sqlite3')(process.argv[1],{readonly:true}).backup(process.argv[2]).then(()=>process.exit(0),e=>{console.error(e.message);process.exit(1)})" "$ETC/hub.db" "$file") || { err "备份失败"; return 1; }
+  (cd "$DIR/server" && "$DIR/bin/node" -e "const D=require('better-sqlite3');D(process.argv[1],{readonly:true}).backup(process.argv[2]).then(()=>{const b=D(process.argv[2]);b.pragma('journal_mode=DELETE');if(b.prepare(\"SELECT 1 FROM sqlite_master WHERE name='visits'\").get())b.exec('DELETE FROM visits;VACUUM');b.close();process.exit(0)}).catch(e=>{console.error(e.message);process.exit(1)})" "$ETC/hub.db" "$file") || { err "备份失败"; return 1; }
   chmod 600 "$file"
   ok "已备份到 $file($(du -h "$file" | cut -f1))"
   # 最多留 30 份
