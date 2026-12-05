@@ -11,7 +11,7 @@ import RoomList from '../components/RoomList.vue';
 import { socksRooms } from '../rooms';
 import { parseCoords, type GlobePoint } from '../geoRegions';
 import Modal from '../components/Modal.vue';
-import { costSummary, dateInputToMs, dueClass, fmtAgo, fmtCost, fmtDate, fmtDue, msToDateInput, region } from '../format';
+import { costSummary, dateInputToMs, dueClass, fmtAgo, fmtCost, fmtDate, fmtDateTime, fmtDue, msToDateInput, region } from '../format';
 import { toast, toastError } from '../toast';
 import type { Customer, Socks, SocksInput } from '../types';
 
@@ -279,10 +279,14 @@ async function remove(s: Socks) {
               <template v-if="checking.has(s.id)"><span class="muted">{{ t('socks.testing') }}</span></template>
               <template v-else-if="!s.check"><span class="muted">{{ t('socks.neverTested') }}</span></template>
               <template v-else-if="s.check.ok"><span class="text-ok">{{ t('socks.ok') }}</span> <span class="muted">{{ s.check.ms }} ms · {{ fmtAgo(s.check.at) }}</span></template>
-              <template v-else><span class="text-err" :title="s.check.error ?? ''">{{ t('socks.failed') }}</span> <span class="muted">{{ (s.check.error ?? '').slice(0, 40) }} · {{ fmtAgo(s.check.at) }}</span></template>
+              <template v-else>
+                <span class="text-err" :title="s.check.error ?? ''">{{ t('socks.failed') }}</span> <span class="muted">{{ (s.check.error ?? '').slice(0, 40) }} · {{ fmtAgo(s.check.at) }}</span>
+                <span v-if="s.check.fail_count > 1" class="muted" :title="t('socks.failStreakHint', { n: s.check.fail_count, since: fmtDateTime(s.check.fail_since), ok: fmtAgo(s.check.ok_at) })"> · {{ t('socks.failStreak', { n: s.check.fail_count }) }}</span>
+              </template>
             </td>
             <td class="small nowrap">
               <template v-if="s.check?.ok">{{ s.check.ip }} <span class="muted">{{ region(s.check.loc) }}</span></template>
+              <span v-else-if="s.check?.ip" class="muted" :title="t('socks.lastExit')">{{ s.check.ip }} {{ region(s.check.loc) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="small nowrap">

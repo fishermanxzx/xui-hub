@@ -28,10 +28,12 @@ import { mihomoTemplateMatcher } from './subscription/mihomo';
 import { defaultFetcher } from './subscription/service';
 import { enforceCustomers } from './lines/enforce';
 import { runMonthlyResets } from './lines/reset';
-import { alreadyNotified, assetEvents, enforceEvents, forgetNotified, markNotified, panelEvents, pruneNotified, resetEvent, shareEvents, thresholdEvents } from './notify/events';
+import { alreadyNotified, assetEvents, enforceEvents, forgetNotified, markNotified, panelEvents, pruneNotified, resetEvent, shareEvents, socksEvents, thresholdEvents } from './notify/events';
 import { broadcast, channelsFor, type Message } from './notify/send';
 import { checkAllPanels } from './panels/check';
 import { listPanels, type Panel } from './panels/repo';
+import { checkAllSocks } from './socks/check';
+import { listSocks } from './socks/repo';
 import { getSettings } from './settings';
 import { noOverlap } from './util';
 import { pruneVisits } from './visits/repo';
@@ -166,18 +168,22 @@ async function dailyRemoteBackup(now: number): Promise<void> {
   }
 }
 
-// 定期:检查各面板(顺带同步各线路的客户端流量)→ 按月清零到期的 → 停用超额 / 到期客户的线路、恢复回到正常的 → 发通知。
+// 定期:检查各面板(顺带同步各线路的客户端流量)、测各 SOCKS → 按月清零到期的 → 停用超额 / 到期客户的线路、恢复回到正常的 → 发通知。
 // 上一轮没跑完(面板超时)就跳过这一轮
 const check = noOverlap(async () => {
   try {
     const now = Date.now();
     const settings = getSettings(db).notify;
     const before = listPanels(db);
-    const after = await checkAllPanels(db, clientFor);
+    const socksBefore = listSocks(db);
+    // SOCKS 和面板一起测(互不相干,不用等面板查完)
+    const [after, socksAfter] = await Promise.all([checkAllPanels(db, clientFor), checkAllSocks(db)]);
     const messages: Message[] = [];
     // 关着时不记「发过连不上」,重新打开后按当时的状态算
     if (settings.panel_down) messages.push(...panelEvents(db, before, after, settings.panel_down_after, now));
     else forgetNotified(db, 'panel_down:');
+    if (settings.socks_down) messages.push(...socksEvents(db, socksBefore, socksAfter, settings.socks_down_after, now));
+    else forgetNotified(db, 'socks_down:');
     for (const r of await runMonthlyResets(db, clientFor, now)) {
       console.log(`按月清零 ${r.customer.name}${r.failed.length ? `,${r.failed.length} 个客户端没清成` : ''}`);
       if (settings.monthly_reset) messages.push(resetEvent(r.customer, r.used, r.failed.length, now));

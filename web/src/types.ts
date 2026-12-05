@@ -128,9 +128,14 @@ export interface SocksCheck {
   at: number;
   ok: boolean;
   ms: number;
+  /** 出口 IP 与地区;测不通时是上次测出来的 */
   ip: string | null;
   loc: string | null;
   error: string | null;
+  /** 上次测通的时间;连续测不通了几次、从什么时候开始(通一次就清零) */
+  ok_at: number | null;
+  fail_count: number;
+  fail_since: number | null;
 }
 
 export interface Socks {
@@ -397,6 +402,8 @@ export interface Settings {
   notify: {
     panel_down: boolean;
     panel_down_after: number;
+    socks_down: boolean;
+    socks_down_after: number;
     customer_disabled: boolean;
     expiring: boolean;
     expiring_days: number;

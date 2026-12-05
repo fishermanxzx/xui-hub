@@ -48,15 +48,15 @@ import { enforceCustomers } from '../lines/enforce';
 import { applyLineRules, applyRulesToLines, changeLineExits, openLine, parseExitTarget, removeLine, removeLines, repointSocksLines, swapLinesExit, type LineAdmin } from '../lines/open';
 import { validRules } from '../lines/rules';
 import { adoptPanelRule, deletePanelRule, panelRulesOf } from '../lines/panelRules';
-import { checkSocks } from '../socks/check';
-import { allSocks, createSocks, deleteSocks, getSocks, getSocksView, listSocks, planSocksUpdate, saveCheck, updateSocks } from '../socks/repo';
+import { checkAllSocks, testAndSave } from '../socks/check';
+import { createSocks, deleteSocks, getSocks, getSocksView, listSocks, planSocksUpdate, updateSocks } from '../socks/repo';
 import { trafficReport } from '../traffic/daily';
 import { ACTOR_HEADER, addOpLog, decodeActor, listOpLog } from '../oplog/log';
 import { describe as describeOp, MUTATING, snapshot } from '../oplog/describe';
 import { replayGuard } from './replay';
 import { clientIp } from '../subscription/fetchLog';
 import type { Updater } from '../update';
-import { errorText, mapLimit, panelKey, serial, using } from '../util';
+import { errorText, panelKey, serial, using } from '../util';
 import { listVisits, recordAccessLog, switchAccessLog } from '../visits/repo';
 import { XUIError, type GeoCategory, type GeoEntry, type GeoFile, type GeoIssue, type GeoKind, type GeoPage } from '../xui/client';
 import { isGeoUnsupported, validateTokens } from '../lines/geodata';
@@ -991,18 +991,15 @@ export function apiRouter(deps: RouteDeps): Router {
   r.post(
     '/socks/:id/check',
     wrap(async (req) => {
-      const s = getSocks(db, idParam(req));
-      if (!s) throw new InputError('SOCKS 不存在');
-      saveCheck(db, s.id, await checkSocks(s));
-      return socksOne(s.id);
+      const id = idParam(req);
+      if (!getSocks(db, id)) throw new InputError('SOCKS 不存在');
+      await testAndSave(db, id);
+      return socksOne(id);
     }),
   );
   r.post(
     '/socks-check-all',
-    wrap(async () => {
-      await mapLimit(allSocks(db), 4, async (s) => saveCheck(db, s.id, await checkSocks(s)));
-      return listSocks(db);
-    }),
+    wrap(() => checkAllSocks(db)),
   );
 
   // ---------- 设置:通知渠道、提醒项、备份 ----------

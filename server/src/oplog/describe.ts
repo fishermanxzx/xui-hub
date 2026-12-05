@@ -217,6 +217,8 @@ const SETTING_LABELS: Record<string, string> = {
   'feishu.secret': '飞书签名密钥',
   'notify.panel_down': '面板连不上的通知',
   'notify.panel_down_after': '连续失败几次算连不上',
+  'notify.socks_down': 'SOCKS 连不上的通知',
+  'notify.socks_down_after': '连续失败几次算 SOCKS 连不上',
   'notify.customer_disabled': '客户停用 / 恢复的通知',
   'notify.expiring': '快到期的通知',
   'notify.expiring_days': '提前几天通知到期',

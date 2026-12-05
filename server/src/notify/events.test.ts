@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addLine, createCustomer, listCustomers, updateLineStats } from '../customers/repo';
 import { deletePanel, getPanel, recordCheck, updatePanel } from '../panels/repo';
-import { createSocks, updateSocks } from '../socks/repo';
+import { createSocks, deleteSocks, getSocksView, saveCheck, updateSocks } from '../socks/repo';
 import { DEFAULT_SETTINGS } from '../settings';
 import { addPanel, memoryDb } from '../testUtil';
-import { aboutDuration, assetEvents, enforceEvents, panelEvents, panelLabel, thresholdEvents } from './events';
+import { aboutDuration, assetEvents, enforceEvents, panelEvents, panelLabel, socksEvents, thresholdEvents } from './events';
 import { broadcast, channelsFor, type Message } from './send';
 
 /** 模拟一轮检查:先记下检查前的面板,检查完算通知 */
@@ -68,6 +68,55 @@ test('面板掉线:发过的记在库里,重启后照样发「恢复」;次数�
   assert.ok(db.prepare('SELECT 1 FROM notified WHERE key = ?').get(`panel_down:${q.id}`));
   deletePanel(db, q.id);
   assert.equal(db.prepare('SELECT 1 FROM notified WHERE key = ?').get(`panel_down:${q.id}`), undefined);
+});
+
+/** 模拟一轮 SOCKS 测试 */
+function socksRound(db: ReturnType<typeof memoryDb>, id: number, ok: boolean, now: number, downAfter: number) {
+  const before = [getSocksView(db, id)!];
+  saveCheck(db, id, ok ? { at: now, ok: true, ms: 80, ip: '198.51.100.7', loc: 'US', error: null } : { at: now, ok: false, ms: 10000, ip: null, loc: null, error: '连接代理失败:超时(10 秒)' });
+  return socksEvents(db, before, [getSocksView(db, id)!], downAfter, now).map((m) => [m.event, m.title, m.text]);
+}
+
+test('SOCKS 掉线:和面板一样连续失败够次数才发「连不上」,带上影响几位客户;恢复只发一次', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'hk');
+  const id = createSocks(db, { name: 'isp', address: 'u:p@isp.example:1080' });
+  const cid = createCustomer(db, { name: 'zhu' }, 1);
+  addLine(db, { customer_id: cid, kind: 'relay', panel_id: p.id, inbound_id: 1, inbound_remark: 'r', protocol: 'vless', email: 'zhu-1', exit_kind: 'socks', exit_socks_id: id, exit_label: 'SOCKS isp' });
+  const t0 = 1_000_000_000_000;
+  assert.deepEqual(socksRound(db, id, false, t0, 3), []);
+  assert.deepEqual(socksRound(db, id, false, t0 + MIN, 3), []);
+  assert.deepEqual(socksRound(db, id, false, t0 + 2 * MIN, 3), [
+    ['socks_down', 'SOCKS「isp」连不上', '连接代理失败:超时(10 秒)\n连续 3 次检查失败,已经约 2 分钟\n1 条线路用到它(1 位客户)'],
+  ]);
+  assert.deepEqual(socksRound(db, id, false, t0 + 3 * MIN, 3), []);
+  assert.deepEqual(socksRound(db, id, true, t0 + 30 * MIN, 3), [['socks_up', 'SOCKS「isp」恢复正常', '断了约 30 分钟,连续 4 次检查失败\n之前:连接代理失败:超时(10 秒)']]);
+  assert.deepEqual(socksRound(db, id, true, t0 + 31 * MIN, 3), []);
+  // 没到次数就好了:两条都不发
+  assert.deepEqual(socksRound(db, id, false, t0 + 32 * MIN, 3), []);
+  assert.deepEqual(socksRound(db, id, true, t0 + 33 * MIN, 3), []);
+  // 次数填 1 = 一失败就发,没有线路用它也照发
+  const q = createSocks(db, { name: 'spare', address: '203.0.113.9:1080' });
+  assert.deepEqual(socksRound(db, q, false, t0, 1), [['socks_down', 'SOCKS「spare」连不上', '连接代理失败:超时(10 秒)\n还没有线路用它']]);
+});
+
+test('SOCKS 掉线:没测过的不算;换地址或删掉清记录,不发「恢复」', () => {
+  const db = memoryDb();
+  const id = createSocks(db, { name: 'isp', address: '203.0.113.9:1080' });
+  const t0 = 1_000_000_000_000;
+  assert.deepEqual(socksEvents(db, [], [getSocksView(db, id)!], 1, t0), []);
+  socksRound(db, id, false, t0, 1);
+  const sent = () => !!db.prepare('SELECT 1 FROM notified WHERE key = ?').get(`socks_down:${id}`);
+  assert.equal(sent(), true);
+  updateSocks(db, id, { remark: '只改备注' });
+  assert.equal(sent(), true);
+  updateSocks(db, id, { address: '203.0.113.10:1080' });
+  assert.deepEqual([sent(), getSocksView(db, id)!.check], [false, null]);
+  assert.deepEqual(socksRound(db, id, true, t0 + MIN, 1), []);
+  socksRound(db, id, false, t0 + 2 * MIN, 1);
+  assert.equal(sent(), true);
+  deleteSocks(db, id);
+  assert.equal(sent(), false);
 });
 
 test('通知里的面板带上 IP:解析出的 IP 优先,没有就用地址里的 IP / IPv6 / 域名;名字里已经有就不重复', () => {

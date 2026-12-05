@@ -35,11 +35,14 @@ export interface SocksCheck {
   at: number;
   ok: boolean;
   ms: number;
-  /** 出口 IP 与地区(Cloudflare trace) */
+  /** 出口 IP 与地区(Cloudflare trace);测不通时留着上次测出来的 */
   ip: string | null;
   loc: string | null;
   error: string | null;
 }
+
+/** 对外视图里的连通性:这次的结果,加上上次测通的时间、连续测不通了几次、从什么时候开始的 */
+export type SocksCheckView = SocksCheck & { ok_at: number | null; fail_count: number; fail_since: number | null };
 
 /** 用到这个 SOCKS 的一位客户:他名下有几条线路用到它 */
 export interface SocksUser {
@@ -53,7 +56,7 @@ export interface SocksUser {
  * seen_by:用到它的线路数,再加上面板上读到的分流规则(含 3x-ui 里手配的)指向它的线路
  * customers / users:seen_by 这些线路属于几位客户、是哪几位(按名字排)
  */
-export type SocksView = Omit<SocksProxy, 'password'> & { has_password: boolean; check: SocksCheck | null; used_by: number; seen_by: number; customers: number; users: SocksUser[] };
+export type SocksView = Omit<SocksProxy, 'password'> & { has_password: boolean; check: SocksCheckView | null; used_by: number; seen_by: number; customers: number; users: SocksUser[] };
 
 export interface SocksInput {
   name?: unknown;
@@ -152,7 +155,20 @@ function rowToView(row: any, users: SocksUser[]): SocksView {
     seen_by: row.seen_by ?? 0,
     customers: row.customers ?? 0,
     users,
-    check: row.check_at == null ? null : { at: row.check_at, ok: row.check_ok === 1, ms: row.check_ms, ip: row.check_ip, loc: row.check_loc, error: row.check_error },
+    check:
+      row.check_at == null
+        ? null
+        : {
+            at: row.check_at,
+            ok: row.check_ok === 1,
+            ms: row.check_ms,
+            ip: row.check_ip,
+            loc: row.check_loc,
+            error: row.check_error,
+            ok_at: row.check_ok_at ?? null,
+            fail_count: row.check_fail_count ?? 0,
+            fail_since: row.check_fail_since ?? null,
+          },
   };
 }
 
@@ -250,10 +266,12 @@ export function updateSocks(db: DB, id: number, input: SocksInput, now = Date.no
   const ep = plan.endpoint ?? plan.cur;
   db.prepare(
     `UPDATE socks_proxies SET name = ?, host = ?, port = ?, username = ?, password = ?, remark = ?, monthly_cost = ?, expire_at = ?, updated_at = ?
-     ${plan.endpoint ? ', check_at = NULL, check_ok = NULL, check_ms = NULL, check_ip = NULL, check_loc = NULL, check_error = NULL' : ''}
+     ${plan.endpoint ? ', check_at = NULL, check_ok = NULL, check_ms = NULL, check_ip = NULL, check_loc = NULL, check_error = NULL, check_ok_at = NULL, check_fail_count = 0, check_fail_since = NULL' : ''}
      WHERE id = ?`,
   ).run(plan.name, ep.host, ep.port, ep.username, ep.password, plan.remark, plan.monthly_cost, plan.expire_at, now, id);
   if (plan.location !== undefined) setGeoLocation(db, 'socks_proxies', id, plan.location);
+  // 换了地址 / 账号就是另一个代理了,之前的「连不上」不再接着算,也不发「恢复」
+  if (plan.endpoint) db.prepare('DELETE FROM notified WHERE key = ?').run(`socks_down:${id}`);
 }
 
 /** 还有线路拿它当出口时不让删(删了那些线路所在面板上的出站还指着它,记录却对不上了) */
@@ -261,16 +279,22 @@ export function deleteSocks(db: DB, id: number): void {
   const used = getSocksView(db, id)?.used_by ?? 0;
   if (used) throw new InputError(`还有 ${used} 条线路在用这个 SOCKS,先删掉这些线路`);
   if (db.prepare('DELETE FROM socks_proxies WHERE id = ?').run(id).changes === 0) throw new InputError('SOCKS 不存在');
+  db.prepare('DELETE FROM notified WHERE key = ?').run(`socks_down:${id}`);
 }
 
+/**
+ * 记下一次测试的结果:通了清零连续失败次数,不通加一次(第一次不通的时间留着);
+ * 测不通时出口 IP / 地区留着上次测出来的(地球按它定位,偶尔一次不通不该跳回去)
+ */
 export function saveCheck(db: DB, id: number, c: SocksCheck): void {
-  db.prepare('UPDATE socks_proxies SET check_at = ?, check_ok = ?, check_ms = ?, check_ip = ?, check_loc = ?, check_error = ? WHERE id = ?').run(
-    c.at,
-    c.ok ? 1 : 0,
-    c.ms,
-    c.ip,
-    c.loc,
-    c.error,
-    id,
-  );
+  if (c.ok) {
+    db.prepare(
+      'UPDATE socks_proxies SET check_at = ?, check_ok = 1, check_ms = ?, check_ip = ?, check_loc = ?, check_error = NULL, check_ok_at = ?, check_fail_count = 0, check_fail_since = NULL WHERE id = ?',
+    ).run(c.at, c.ms, c.ip, c.loc, c.at, id);
+  } else {
+    db.prepare(
+      `UPDATE socks_proxies SET check_at = ?, check_ok = 0, check_ms = ?, check_ip = COALESCE(?, check_ip), check_loc = COALESCE(?, check_loc), check_error = ?,
+              check_fail_count = check_fail_count + 1, check_fail_since = COALESCE(check_fail_since, ?) WHERE id = ?`,
+    ).run(c.at, c.ms, c.ip, c.loc, (c.error ?? '').slice(0, 500), c.at, id);
+  }
 }

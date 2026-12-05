@@ -3,7 +3,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { addLine, createCustomer, deleteLine, getCustomer, setLineRoutes } from '../customers/repo';
 import { addPanel, memoryDb } from '../testUtil';
-import { checkSocks, parseTrace } from './check';
+import { checkAllSocks, checkSocks, parseTrace, testAndSave } from './check';
 import { createSocks, deleteSocks, getSocks, getSocksView, listSocks, parseSocksAddress, planSocksUpdate, saveCheck, updateSocks } from './repo';
 
 test('解析各种 SOCKS 地址写法', () => {
@@ -145,4 +145,55 @@ test('SOCKS 的月成本和到期:可选;只传要改的;不合法的不收、�
   assert.equal(getSocksView(db, id)!.name, 'att');
   const other = createSocks(db, { name: 'b', address: '1.2.3.4:6' });
   assert.deepEqual([getSocksView(db, other)!.monthly_cost, getSocksView(db, other)!.expire_at], [null, 0]);
+});
+
+test('测试结果:通了清零连续失败次数,不通累加(第一次不通的时间留着),出口 IP 留着上次测出来的', () => {
+  const db = memoryDb();
+  const id = createSocks(db, { name: 'isp', address: '203.0.113.9:1080' });
+  const fail = (at: number) => saveCheck(db, id, { at, ok: false, ms: 10000, ip: null, loc: null, error: '连接代理失败:连接被拒绝' });
+  saveCheck(db, id, { at: 100, ok: true, ms: 80, ip: '198.51.100.7', loc: 'US', error: null });
+  assert.deepEqual(getSocksView(db, id)!.check, { at: 100, ok: true, ms: 80, ip: '198.51.100.7', loc: 'US', error: null, ok_at: 100, fail_count: 0, fail_since: null });
+  fail(200);
+  fail(300);
+  assert.deepEqual(getSocksView(db, id)!.check, { at: 300, ok: false, ms: 10000, ip: '198.51.100.7', loc: 'US', error: '连接代理失败:连接被拒绝', ok_at: 100, fail_count: 2, fail_since: 200 });
+  saveCheck(db, id, { at: 400, ok: true, ms: 90, ip: '198.51.100.8', loc: 'JP', error: null });
+  assert.deepEqual(getSocksView(db, id)!.check, { at: 400, ok: true, ms: 90, ip: '198.51.100.8', loc: 'JP', error: null, ok_at: 400, fail_count: 0, fail_since: null });
+});
+
+test('后台测全部:同一个排队测、按先后记;测的时候换了地址或删了,这次的结果不记', async () => {
+  const db = memoryDb();
+  const a = createSocks(db, { name: 'a', address: '203.0.113.1:1080' });
+  const b = createSocks(db, { name: 'b', address: '203.0.113.2:1080' });
+  let running = 0;
+  let most = 0;
+  const result = (ok: boolean) => ({ at: Date.now(), ok, ms: 1, ip: ok ? '198.51.100.1' : null, loc: null, error: ok ? null : '不通' });
+  const slow = async (ep: { host: string }) => {
+    running++;
+    most = Math.max(most, running);
+    await new Promise((r) => setTimeout(r, 20));
+    running--;
+    return result(ep.host !== '203.0.113.2');
+  };
+  // 同一个 SOCKS 同时点两次 + 后台一轮:排队跑,连续失败记 2 次而不是乱序
+  await Promise.all([checkAllSocks(db, slow), testAndSave(db, b, slow)]);
+  assert.equal(most, 2);
+  assert.deepEqual([getSocksView(db, a)!.check?.ok, getSocksView(db, b)!.check?.fail_count], [true, 2]);
+
+  // 测到一半改了地址:旧地址的结果不记;只改名字照记
+  await testAndSave(db, a, async () => {
+    updateSocks(db, a, { address: '203.0.113.3:1080' });
+    return result(false);
+  });
+  assert.equal(getSocksView(db, a)!.check, null);
+  await testAndSave(db, a, async () => {
+    updateSocks(db, a, { name: 'a2' });
+    return result(false);
+  });
+  assert.equal(getSocksView(db, a)!.check?.fail_count, 1);
+  // 测到一半删了:不报错
+  await testAndSave(db, b, async () => {
+    deleteSocks(db, b);
+    return result(true);
+  });
+  assert.equal(getSocks(db, b), undefined);
 });

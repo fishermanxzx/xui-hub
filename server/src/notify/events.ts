@@ -1,11 +1,11 @@
-// 每轮同步后看看有什么要提醒的:面板掉线 / 恢复、客户被停用 / 恢复、快到期、流量快用完、按月清零、面板 / SOCKS 快到期。
-// 同一件事只提醒一次(notified 表记 key);面板掉线记成 panel_down:<id>,恢复时清掉。
+// 每轮同步后看看有什么要提醒的:面板 / SOCKS 掉线与恢复、客户被停用 / 恢复、快到期、流量快用完、按月清零、面板 / SOCKS 快到期。
+// 同一件事只提醒一次(notified 表记 key);掉线记成 panel_down:<id> / socks_down:<id>,恢复时清掉。
 
 import { type CustomerView, listCustomers } from '../customers/repo';
 import type { DB } from '../db';
 import type { EnforceResult } from '../lines/enforce';
 import { listPanels, type Panel } from '../panels/repo';
-import { listSocks } from '../socks/repo';
+import { listSocks, type SocksView } from '../socks/repo';
 import type { Settings } from '../settings';
 import { subIpsSince } from '../subscription/fetchLog';
 import type { Message } from './send';
@@ -61,32 +61,65 @@ export function panelLabel(p: Pick<Panel, 'name' | 'base_url'> & { ip?: string |
   return host && !p.name.includes(host) ? `「${p.name}」(${host})` : `「${p.name}」`;
 }
 
+interface Streak {
+  error: string | null;
+  fail_count: number;
+  fail_since: number | null;
+}
+
 /**
- * 面板连不上 / 恢复。连续 downAfter 次检查失败才发「连不上」(1 = 一失败就发);
- * 只有发过「连不上」的,恢复时才发「恢复正常」,没到次数就好了的两条都不发。
- * 发没发过记在 notified 表(panel_down:<面板 id>,at = 第一次失败的时间),进程重启后照样接得上。
- * before 是这轮检查之前的面板,用来在「恢复」里说之前是什么错、连续失败了几次。
+ * 连不上 / 恢复的共用判断(面板、SOCKS)。连续 downAfter 次检查失败才算「连不上」(1 = 一失败就算);
+ * 只有发过「连不上」的,恢复时才算「恢复正常」,没到次数就好了的两条都不发。
+ * 发没发过记在 notified 表(key,at = 第一次失败的时间),进程重启后照样接得上。
+ * was 是这轮检查之前的状态,用来在「恢复」里说之前是什么错、连续失败了几次。
+ * 返回要发的正文(不含标题),不用发返回 null
  */
+function streakChange(db: DB, key: string, cur: Streak, was: Streak | undefined, downAfter: number, now: number): { kind: 'down' | 'up'; text: string } | null {
+  const sent = db.prepare('SELECT at FROM notified WHERE key = ?').get(key) as { at: number } | undefined;
+  if (cur.error) {
+    if (sent || cur.fail_count < downAfter) return null;
+    const since = cur.fail_since ?? now;
+    markNotified(db, key, since);
+    const streak = cur.fail_count > 1 ? `\n连续 ${cur.fail_count} 次检查失败,已经${aboutDuration(now - since)}` : '';
+    return { kind: 'down', text: cur.error + streak };
+  }
+  if (!sent) return null;
+  unmarkNotified(db, key);
+  const lines = [`断了${aboutDuration(now - sent.at)}` + (was && was.fail_count > 1 ? `,连续 ${was.fail_count} 次检查失败` : '')];
+  if (was?.error) lines.push(`之前:${was.error}`);
+  return { kind: 'up', text: lines.join('\n') };
+}
+
+const panelStreak = (p: Panel): Streak => ({ error: p.check_error, fail_count: p.check_fail_count, fail_since: p.check_fail_since });
+
+/** 面板连不上 / 恢复(规则见 streakChange);发没发过记成 panel_down:<面板 id> */
 export function panelEvents(db: DB, before: Panel[], panels: Panel[], downAfter: number, now: number): Message[] {
   const prev = new Map(before.map((p) => [p.id, p]));
-  const sentAt = db.prepare('SELECT at FROM notified WHERE key = ?');
   const out: Message[] = [];
   for (const p of panels) {
-    const key = `panel_down:${p.id}`;
-    const sent = sentAt.get(key) as { at: number } | undefined;
-    if (p.check_error) {
-      if (sent || p.check_fail_count < downAfter) continue;
-      const since = p.check_fail_since ?? now;
-      markNotified(db, key, since);
-      const streak = p.check_fail_count > 1 ? `\n连续 ${p.check_fail_count} 次检查失败,已经${aboutDuration(now - since)}` : '';
-      out.push({ event: 'panel_down', title: `面板${panelLabel(p)}连不上`, text: p.check_error + streak, at: now });
-    } else if (sent) {
-      unmarkNotified(db, key);
-      const was = prev.get(p.id);
-      const lines = [`断了${aboutDuration(now - sent.at)}` + (was && was.check_fail_count > 1 ? `,连续 ${was.check_fail_count} 次检查失败` : '')];
-      if (was?.check_error) lines.push(`之前:${was.check_error}`);
-      out.push({ event: 'panel_up', title: `面板${panelLabel(p)}恢复正常`, text: lines.join('\n'), at: now });
-    }
+    const was = prev.get(p.id);
+    const c = streakChange(db, `panel_down:${p.id}`, panelStreak(p), was && panelStreak(was), downAfter, now);
+    if (c?.kind === 'down') out.push({ event: 'panel_down', title: `面板${panelLabel(p)}连不上`, text: c.text, at: now });
+    else if (c) out.push({ event: 'panel_up', title: `面板${panelLabel(p)}恢复正常`, text: c.text, at: now });
+  }
+  return out;
+}
+
+const socksStreak = (x: SocksView): Streak => ({ error: x.check && !x.check.ok ? x.check.error || '测试失败' : null, fail_count: x.check?.fail_count ?? 0, fail_since: x.check?.fail_since ?? null });
+
+/** 有几位客户的线路走它:SOCKS 断了这些客户会一起断 */
+const socksUse = (x: SocksView) => (x.seen_by ? `${x.seen_by} 条线路用到它(${x.customers} 位客户)` : '还没有线路用它');
+
+/** SOCKS 连不上 / 恢复(规则同面板,见 streakChange);发没发过记成 socks_down:<SOCKS id>。没测过的不算 */
+export function socksEvents(db: DB, before: SocksView[], socks: SocksView[], downAfter: number, now: number): Message[] {
+  const prev = new Map(before.map((x) => [x.id, x]));
+  const out: Message[] = [];
+  for (const x of socks) {
+    if (!x.check) continue;
+    const was = prev.get(x.id);
+    const c = streakChange(db, `socks_down:${x.id}`, socksStreak(x), was && socksStreak(was), downAfter, now);
+    if (c?.kind === 'down') out.push({ event: 'socks_down', title: `SOCKS「${x.name}」连不上`, text: `${c.text}\n${socksUse(x)}`, at: now });
+    else if (c) out.push({ event: 'socks_up', title: `SOCKS「${x.name}」恢复正常`, text: c.text, at: now });
   }
   return out;
 }
@@ -170,8 +203,7 @@ export function assetEvents(db: DB, s: Settings['notify'], now: number): Message
     const key = `asset_expiring:socks:${x.id}:${x.expire_at}`;
     if (alreadyNotified(db, key)) continue;
     markNotified(db, key, now);
-    const use = x.seen_by ? `${x.seen_by} 条线路用到它(${x.customers} 位客户)` : '还没有线路用它';
-    out.push({ event: 'socks_expiring', title: `SOCKS「${x.name}」${dueText(x.expire_at, now)}`, text: `到期日 ${fmtDate(x.expire_at)}${cost(x.monthly_cost)};${use}\n续了以后在后台点「续费」顺延到期日`, at: now });
+    out.push({ event: 'socks_expiring', title: `SOCKS「${x.name}」${dueText(x.expire_at, now)}`, text: `到期日 ${fmtDate(x.expire_at)}${cost(x.monthly_cost)};${socksUse(x)}\n续了以后在后台点「续费」顺延到期日`, at: now });
   }
   return out;
 }
