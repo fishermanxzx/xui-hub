@@ -23,6 +23,12 @@ test('设置:默认值;没传的字段不动;token / 地址 / 数字有校验', 
   // 存着的老设置里没有这项:按默认 3
   db.prepare("UPDATE meta SET value = json_remove(value, '$.notify.panel_down_after') WHERE key = 'settings'").run();
   assert.deepEqual([getSettings(db).notify.panel_down_after, getSettings(db).notify.expiring_days], [3, 7]);
+  // SOCKS 连不上:默认开、连续 3 次,单独设
+  db.prepare("UPDATE meta SET value = json_remove(value, '$.notify.socks_down', '$.notify.socks_down_after') WHERE key = 'settings'").run();
+  assert.deepEqual([getSettings(db).notify.socks_down, getSettings(db).notify.socks_down_after], [true, 3]);
+  const sd = updateSettings(db, { notify: { socks_down: false, socks_down_after: 5 } }).notify;
+  assert.deepEqual([sd.socks_down, sd.socks_down_after, sd.panel_down], [false, 5, false]);
+  assert.throws(() => updateSettings(db, { notify: { socks_down_after: 61 } }), /SOCKS 连续失败次数只能是 1 到 60/);
   // 面板 / SOCKS 快到期:默认开、提前 7 天,1 到 60
   assert.deepEqual([getSettings(db).notify.asset_expiring, getSettings(db).notify.asset_expiring_days], [true, 7]);
   assert.equal(updateSettings(db, { notify: { asset_expiring_days: 30 } }).notify.asset_expiring_days, 30);

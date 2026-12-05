@@ -13,6 +13,10 @@ export interface Settings {
     panel_down: boolean;
     /** 连续几次检查失败才算连不上(1 = 一失败就发) */
     panel_down_after: number;
+    /** SOCKS 连不上 / 恢复(后台每轮测一次) */
+    socks_down: boolean;
+    /** 连续几次测不通才算连不上 */
+    socks_down_after: number;
     /** 客户超额 / 到期被停用、恢复 */
     customer_disabled: boolean;
     /** 客户快到期(提前几天) */
@@ -52,7 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   telegram: { token: '', chat_id: '' },
   webhook: { url: '' },
   feishu: { url: '', secret: '' },
-  notify: { panel_down: true, panel_down_after: 3, customer_disabled: true, expiring: true, expiring_days: 3, asset_expiring: true, asset_expiring_days: 7, quota_warn: true, quota_warn_pct: 90, monthly_reset: true, sub_share: true, sub_share_ips: 5 },
+  notify: { panel_down: true, panel_down_after: 3, socks_down: true, socks_down_after: 3, customer_disabled: true, expiring: true, expiring_days: 3, asset_expiring: true, asset_expiring_days: 7, quota_warn: true, quota_warn_pct: 90, monthly_reset: true, sub_share: true, sub_share_ips: 5 },
   backup: { daily: false, remote: { endpoint: '', region: 'auto', bucket: '', access_key: '', secret_key: '', prefix: 'xui-hub', keep_days: 30 } },
 };
 
@@ -105,6 +109,8 @@ export function updateSettings(db: DB, input: any): Settings {
     notify: {
       panel_down: bool(n.panel_down, cur.notify.panel_down),
       panel_down_after: int(n.panel_down_after, cur.notify.panel_down_after, 1, 60, '连续失败次数'),
+      socks_down: bool(n.socks_down, cur.notify.socks_down),
+      socks_down_after: int(n.socks_down_after, cur.notify.socks_down_after, 1, 60, 'SOCKS 连续失败次数'),
       customer_disabled: bool(n.customer_disabled, cur.notify.customer_disabled),
       expiring: bool(n.expiring, cur.notify.expiring),
       expiring_days: int(n.expiring_days, cur.notify.expiring_days, 1, 30, '提前天数'),

@@ -81,6 +81,28 @@ test('升级到「连续失败才算掉线」:已经连不上的面板记成发�
   db.close();
 });
 
+test('升级到 SOCKS 后台测试:之前测不通的算连续失败 1 次(还没发过通知),测通过的记下上次通的时间', (t) => {
+  const file = tempFile(t);
+  mkdirSync(dirname(file), { recursive: true });
+  const before = MIGRATIONS.findIndex((m) => m.includes('socks_proxies ADD COLUMN check_fail_count'));
+  assert.ok(before > 0);
+  const old = new Database(file);
+  for (const sql of MIGRATIONS.slice(0, before)) old.exec(sql);
+  old.pragma(`user_version = ${before}`);
+  const add = old.prepare('INSERT INTO socks_proxies (name, host, port, created_at, updated_at, check_at, check_ok) VALUES (?, ?, 1080, 1, 1, ?, ?)');
+  add.run('ok', 'a.example', 500, 1);
+  add.run('bad', 'b.example', 700, 0);
+  add.run('never', 'c.example', null, null);
+  old.close();
+
+  const db = openDb(file);
+  assert.equal(version(db), MIGRATIONS.length);
+  const rows = db.prepare('SELECT name, check_ok_at, check_fail_count, check_fail_since FROM socks_proxies ORDER BY id').all() as any[];
+  assert.deepEqual(rows.map((r) => [r.name, r.check_ok_at, r.check_fail_count, r.check_fail_since]), [['ok', 500, 0, null], ['bad', null, 1, 700], ['never', null, 0, null]]);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM notified').get() as { n: number }).n, 0);
+  db.close();
+});
+
 test('meta:没存过返回 undefined,重复写是覆盖', () => {
   const db = openDb(':memory:');
   assert.equal(getMeta(db, 'k'), undefined);

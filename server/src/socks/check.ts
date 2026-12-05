@@ -1,11 +1,14 @@
 // SOCKS5 连通性测试:握手认证 → 经代理访问 Cloudflare trace(HTTPS),拿到出口 IP 和地区。
 // 从本服务所在机器发起;代理商若按来源 IP 白名单放行,结果可能与线路所在的面板上不同。
+// 后台每轮检查面板时一起把全部 SOCKS 测一遍(连续不通 / 恢复发通知,见 notify/events.ts),SOCKS 页也可以手动点。
 
 import { once } from 'node:events';
 import { createConnection, type Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { connect as connectTls } from 'node:tls';
-import type { SocksCheck, SocksEndpoint } from './repo';
+import type { DB } from '../db';
+import { mapLimit, serial } from '../util';
+import { allSocks, getSocks, listSocks, saveCheck, type SocksCheck, type SocksEndpoint, type SocksView } from './repo';
 
 const TARGET_HOST = 'www.cloudflare.com';
 const TARGET_PATH = '/cdn-cgi/trace';
@@ -141,4 +144,26 @@ export async function checkSocks(ep: SocksEndpoint, timeoutMs = 10_000): Promise
     clearTimeout(timer);
     socket?.destroy();
   }
+}
+
+const same = (a: SocksEndpoint, b: SocksEndpoint) => a.host === b.host && a.port === b.port && a.username === b.username && a.password === b.password;
+
+/**
+ * 测一个 SOCKS 并记下结果。同一个的测试排队跑(后台每轮的、手动点的),结果按先后记,连续失败次数不会重复算;
+ * 测的时候被删了、地址 / 账号被改了,这次的结果不记(不是现在这个代理的)
+ */
+export function testAndSave(db: DB, id: number, test = checkSocks): Promise<void> {
+  return serial(`socks:${id}`, async () => {
+    const s = getSocks(db, id);
+    if (!s) return;
+    const result = await test(s);
+    const now = getSocks(db, id);
+    if (now && same(now, s)) saveCheck(db, id, result);
+  });
+}
+
+/** 全部测一遍,最多同时 8 个(每个最多 10 秒) */
+export async function checkAllSocks(db: DB, test = checkSocks): Promise<SocksView[]> {
+  await mapLimit(allSocks(db), 8, (s) => testAndSave(db, s.id, test));
+  return listSocks(db);
 }

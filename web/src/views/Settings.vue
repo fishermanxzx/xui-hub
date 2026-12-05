@@ -228,6 +228,7 @@ async function restore() {
       <div class="block-body">
         <div class="checks">
           <label class="row small"><input v-model="s.notify.panel_down" type="checkbox" /><i18n-t keypath="settings.evPanel" tag="span" scope="global"><template #n><input v-model.number="s.notify.panel_down_after" type="number" min="1" max="60" class="num" /></template></i18n-t></label>
+          <label class="row small"><input v-model="s.notify.socks_down" type="checkbox" /><i18n-t keypath="settings.evSocks" tag="span" scope="global"><template #n><input v-model.number="s.notify.socks_down_after" type="number" min="1" max="60" class="num" /></template></i18n-t></label>
           <label class="row small"><input v-model="s.notify.customer_disabled" type="checkbox" />{{ t('settings.evDisabled') }}</label>
           <label class="row small"><input v-model="s.notify.expiring" type="checkbox" /><i18n-t keypath="settings.evExpiring" tag="span" scope="global"><template #n><input v-model.number="s.notify.expiring_days" type="number" min="1" max="30" class="num" /></template></i18n-t></label>
           <label class="row small"><input v-model="s.notify.asset_expiring" type="checkbox" /><i18n-t keypath="settings.evAssetExpiring" tag="span" scope="global"><template #n><input v-model.number="s.notify.asset_expiring_days" type="number" min="1" max="60" class="num" /></template></i18n-t></label>

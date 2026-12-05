@@ -442,6 +442,15 @@ export const MIGRATIONS: string[] = [
     at       INTEGER NOT NULL
   );
   `,
+  `
+  -- 36:SOCKS 也跟面板一样每轮在后台测一次(socks/check.ts 的 checkAllSocks)。check_ok_at = 上次测通的时间;
+  -- 连续测不通的次数和第一次不通的时间(通一次就清零):连续不通够设置里的次数才发「连不上」
+  ALTER TABLE socks_proxies ADD COLUMN check_ok_at INTEGER;
+  ALTER TABLE socks_proxies ADD COLUMN check_fail_count INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE socks_proxies ADD COLUMN check_fail_since INTEGER;
+  UPDATE socks_proxies SET check_ok_at = check_at WHERE check_ok = 1;
+  UPDATE socks_proxies SET check_fail_count = 1, check_fail_since = check_at WHERE check_ok = 0;
+  `,
 ];
 
 export function openDb(file: string): DB {

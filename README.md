@@ -108,7 +108,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/fishermanxzx/xui-hub/main/sc
 - 面板节点名、标签;面板页可按名称 / IP / 地址搜索,按面板 IP、标签筛选;切换 Xray 内核、升级面板、重启。
 - 卸载面板(过期了、不想要了的):从客户名下删掉上面的线路;面板连得上先删掉这些线路在面板上的客户端,连不上直接删记录。流量历史照旧按原来的名字和倍率显示,面板 id 不复用。
 - 面板页、SOCKS 页的 3D 地球(卫星图,贴图来自 NASA Blue Marble):标出各面板 / 各 SOCKS 出口的位置(点旁边写按 IP 查到的城市)和分布在哪些国家、地区(可拖动、自动旋转),点一下跳到那一个。位置按 IP 查公开的 IP 库(ipwho.is / ipinfo.io,只在打开地球时查;SOCKS 按测出来的出口 IP),不准可以手动填坐标。
-- 登记 SOCKS5 代理,测连通性、出口 IP、地区和延迟。
+- 登记 SOCKS5 代理,测连通性、出口 IP、地区和延迟;后台跟面板一起定时测,连续测不通几次会发通知。
 - 面板和 SOCKS 可记月成本和到期日;续了费点「续费」顺延到期日,顺手在账本记一笔支出。
 
 **统计与记账**
@@ -120,7 +120,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/fishermanxzx/xui-hub/main/sc
 
 **通知与备份**
 
-- 通知(Telegram / 飞书 / Webhook):面板掉线与恢复、客户超额 / 到期 / 快到期、流量用到某个比例、订阅疑似被分享、面板 / SOCKS 快到期。
+- 通知(Telegram / 飞书 / Webhook):面板 / SOCKS 掉线与恢复、客户超额 / 到期 / 快到期、流量用到某个比例、订阅疑似被分享、面板 / SOCKS 快到期。
 - 每日自动备份到 Telegram 或 S3 兼容存储(R2、MinIO 等),后台可直接用远端备份恢复。
 
 **其它**
