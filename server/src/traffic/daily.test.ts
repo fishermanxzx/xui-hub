@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addLine, createCustomer, deleteCustomer } from '../customers/repo';
+import { addLine, createCustomer, deleteCustomer, deleteLine, setLineRatio } from '../customers/repo';
+import { updatePanel } from '../panels/repo';
 import { addPanel, memoryDb } from '../testUtil';
-import { pruneTraffic, recordTraffic, trafficReport, TRAFFIC_KEEP_DAYS } from './daily';
+import { dailyBilled, pruneTraffic, recordTraffic, trafficReport, TRAFFIC_KEEP_DAYS } from './daily';
 
 const DAY = 86_400_000;
 const T = new Date(2026, 10, 10, 12).getTime();
@@ -121,4 +122,19 @@ test('流量统计:面板这次没给某个客户端的流量记录就跳过、�
   recordTraffic(db, p.id, [{ email: 'a', up: 0, down: 0, hasTraffic: false }], T + 1);
   recordTraffic(db, p.id, [{ email: 'a', up: 1010, down: 1020 }], T + 2);
   assert.deepEqual(trafficReport(db, { by: 'panel', days: 1 }, T + 3).total, { up: [10], down: [20] });
+});
+
+test('每天计费用量:线路自己设了倍率按它算,没设的按面板;线路删了按面板', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'p1');
+  updatePanel(db, p.id, { traffic_ratio: 2 });
+  const c = createCustomer(db, { name: '小王' });
+  const own = addLine(db, { customer_id: c, kind: 'direct', panel_id: p.id, inbound_id: 1, inbound_remark: '', protocol: 'vless', email: 'own' });
+  addLine(db, { customer_id: c, kind: 'direct', panel_id: p.id, inbound_id: 1, inbound_remark: '', protocol: 'vless', email: 'follow' });
+  setLineRatio(db, own.id, 0.5);
+  recordTraffic(db, p.id, [{ email: 'own', up: 0, down: 0 }, { email: 'follow', up: 0, down: 0 }], T);
+  recordTraffic(db, p.id, [{ email: 'own', up: 100, down: 100 }, { email: 'follow', up: 10, down: 10 }], T + 1);
+  assert.equal(dailyBilled(db, c, 1, T + 2).bytes[0], 100 + 40);
+  deleteLine(db, own.id);
+  assert.equal(dailyBilled(db, c, 1, T + 2).bytes[0], 400 + 40);
 });

@@ -145,6 +145,8 @@ export const api = {
   openLine: (id: number, body: OpenLineInput) => call<OpenedLine>('POST', `/api/customers/${id}/lines`, body),
   lineLinks: (id: number, lineId: number) => call<{ links: string[] }>('GET', `/api/customers/${id}/lines/${lineId}/links`),
   renameLine: (id: number, lineId: number, node_name: string) => call<Line>('PATCH', `/api/customers/${id}/lines/${lineId}`, { node_name }),
+  // 线路自己的流量倍率,null = 跟着面板;倍率变了当场执行一次停用 / 恢复(ops)
+  setLineRatio: (id: number, lineId: number, traffic_ratio: number | null) => call<Line & { ops: EnforceOp[] }>('PATCH', `/api/customers/${id}/lines/${lineId}`, { traffic_ratio }),
   setLineRules: (id: number, lineId: number, rules: LineRule[]) => call<Line>('PUT', `/api/customers/${id}/lines/${lineId}/rules`, { rules }),
   // 面板上手配的、点名这条线路的规则:列出来、删掉、接管成出口规则(后两个会重启这块面板的 Xray)
   panelRules: (id: number, lineId: number) => call<PanelRule[]>('GET', `/api/customers/${id}/lines/${lineId}/panel-rules`),

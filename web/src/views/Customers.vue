@@ -944,6 +944,52 @@ async function saveRename() {
   }
 }
 
+// ---------- 线路自己的流量倍率:空 = 跟着面板 ----------
+const ratioFor = ref<{ customer: Customer; line: Line } | null>(null);
+const ratioText = ref<string | number>('');
+const savingRatio = ref(false);
+function openRatio(customer: Customer, line: Line) {
+  ratioFor.value = { customer, line };
+  ratioText.value = line.traffic_ratio == null ? '' : String(line.traffic_ratio);
+}
+/** 填的倍率:空 = 跟着面板(null);不合法 = undefined */
+const ratioInput = computed(() => {
+  // type=number 的输入框 v-model 给的是数字
+  const v = String(ratioText.value ?? '').trim();
+  if (!v) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0.01 && n <= 100 ? Math.round(n * 100) / 100 : undefined;
+});
+/** 改完这位客户本期已用会是多少(这条线路按新倍率现算,其它不动) */
+const ratioPreview = computed(() => {
+  const f = ratioFor.value;
+  const r = ratioInput.value;
+  if (!f || r === undefined) return null;
+  const { customer: c, line: l } = f;
+  const ratio = r ?? l.panel_ratio;
+  const after = Math.max(0, c.used - l.used_up - l.used_down + Math.round(l.up * ratio) + Math.round(l.down * ratio));
+  const over = (n: number) => c.quota_bytes > 0 && n >= c.quota_bytes;
+  return { ratio, before: c.used, after, quota: c.quota_bytes, overNow: !over(c.used) && over(after), backIn: over(c.used) && !over(after) };
+});
+async function saveRatio() {
+  const f = ratioFor.value;
+  const r = ratioInput.value;
+  if (!f) return;
+  if (r === undefined) return toast(t('customers.lineRatioBad'), 'err');
+  savingRatio.value = true;
+  try {
+    const { ops } = await api.setLineRatio(f.line.customer_id, f.line.id, r);
+    ratioFor.value = null;
+    const note = opsNote(ops);
+    toast(note ? t('customers.savedNote', { note }) : t('customers.lineRatioSaved'), ops.some((o) => !o.ok) ? 'err' : 'ok');
+    await load();
+  } catch (e) {
+    toastError(e);
+  } finally {
+    savingRatio.value = false;
+  }
+}
+
 // ---------- 换出口:一条线路,或一位客户的全部线路(弹窗里可以去掉几条) ----------
 const exitFor = ref<{ customer: Customer; lines: Line[] } | null>(null);
 async function exitDone() {
@@ -1045,6 +1091,7 @@ const lineMenu = (c: Customer, l: Line): MenuItem[] => [
   { label: l.rules?.length ? t('customers.rulesCount', { n: l.rules.length }) : t('customers.rules'), run: () => openRules(l) },
   { label: t('customers.changeExit'), run: () => (exitFor.value = { customer: c, lines: [l] }) },
   { label: t('customers.rename'), run: () => openRename(l) },
+  { label: l.traffic_ratio == null ? t('customers.lineRatio') : t('customers.lineRatioSet', { v: l.traffic_ratio }), run: () => openRatio(c, l) },
   { label: t('customers.deleteLine'), run: () => removeLine(l), danger: true, divide: true },
 ];
 
@@ -1222,7 +1269,7 @@ function exitText(l: Line): string {
           </span>
           <span class="stat small">
             <span class="figure-ish">{{ fmtBytes(l.up + l.down) }}</span>
-            <span v-if="l.panel_ratio !== 1" class="ratio" :title="t('customers.lineRatioHint', { v: l.panel_ratio })">{{ t('customers.lineBilled', { v: l.panel_ratio, used: fmtBytes(l.used_up + l.used_down) }) }}</span>
+            <span v-if="l.ratio !== 1 || l.traffic_ratio != null" class="ratio" :class="{ own: l.traffic_ratio != null }" :title="l.traffic_ratio != null ? t('customers.lineOwnRatioHint', { v: l.ratio, panel: l.panel_ratio }) : t('customers.lineRatioHint', { v: l.ratio })">{{ t('customers.lineBilled', { v: l.ratio, used: fmtBytes(l.used_up + l.used_down) }) }}</span>
             <span class="muted">{{ t('customers.lineOnline', { ago: fmtAgo(l.last_online, '—') }) }}</span>
             <span v-if="!l.enable" class="badge err" :title="l.auto_disabled ? t('customers.autoDisabledHint') : t('customers.panelDisabledHint')">{{ l.auto_disabled ? t('customers.autoDisabled') : t('customers.panelDisabled') }}</span>
             <button v-if="!l.enable && c.state === 'active'" type="button" class="link small turn-on" :disabled="enabling === l.id" :title="t('customers.enableLineHint')" @click="enableLine(c, l)">{{ enabling === l.id ? t('customers.enablingLine') : t('customers.enableLine') }}</button>
@@ -1618,6 +1665,27 @@ function exitText(l: Line): string {
       <span class="spacer" />
       <button @click="renameFor = null">{{ t('common.cancel') }}</button>
       <button class="primary" form="rename-form" :disabled="renaming">{{ renaming ? t('common.saving') : t('common.save') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="ratioFor" :title="t('customers.lineRatioTitle', { panel: ratioFor.line.panel_name, email: ratioFor.line.email })" @close="ratioFor = null">
+    <form id="ratio-form" class="form" @submit.prevent="saveRatio">
+      <label class="field">
+        {{ t('customers.lineRatio') }}
+        <input v-model="ratioText" type="number" min="0.01" max="100" step="0.01" inputmode="decimal" autofocus :placeholder="t('customers.lineRatioFollow', { v: ratioFor.line.panel_ratio })" />
+      </label>
+      <p class="muted small hint">{{ t('customers.lineRatioIntro', { v: ratioFor.line.panel_ratio }) }}</p>
+      <p v-if="ratioInput === undefined" class="small text-err">{{ t('customers.lineRatioBad') }}</p>
+      <p v-else-if="ratioPreview" class="small" :class="{ 'text-warn': ratioPreview.overNow }">
+        {{ t('customers.lineRatioPreview', { before: fmtBytes(ratioPreview.before), after: fmtBytes(ratioPreview.after) }) }}<template v-if="ratioPreview.quota"> / {{ fmtBytes(ratioPreview.quota) }}</template>
+        <template v-if="ratioPreview.overNow"> · {{ t('customers.lineRatioOver') }}</template>
+        <template v-else-if="ratioPreview.backIn"> · {{ t('customers.lineRatioBackIn') }}</template>
+      </p>
+    </form>
+    <template #footer>
+      <span class="spacer" />
+      <button @click="ratioFor = null">{{ t('common.cancel') }}</button>
+      <button class="primary" form="ratio-form" :disabled="savingRatio || ratioInput === undefined">{{ savingRatio ? t('common.saving') : t('common.save') }}</button>
     </template>
   </Modal>
 
@@ -2410,6 +2478,10 @@ button.primary.danger-fill:hover:not(:disabled) {
 }
 .ratio {
   color: var(--caution);
+}
+/* 线路单独设的倍率 */
+.ratio.own {
+  font-weight: 600;
 }
 .ratio-hint {
   margin-top: -8px;

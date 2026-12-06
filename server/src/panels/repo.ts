@@ -120,10 +120,10 @@ export function setGeoLocation(db: DB, table: 'panels' | 'socks_proxies', id: nu
 const setLocation = (db: DB, id: number, loc: ReturnType<typeof validLocation>) => setGeoLocation(db, 'panels', id, loc);
 
 /** 流量倍率:0.01 到 100,保留两位小数;空 = 1 */
-export function validRatio(value: unknown): number {
+export function validRatio(value: unknown, empty = '留空 = 1'): number {
   if (value == null || value === '') return 1;
   const n = Number(value);
-  if (!Number.isFinite(n) || n < 0.01 || n > 100) throw new InputError('流量倍率要是 0.01 到 100 之间的数,留空 = 1');
+  if (!Number.isFinite(n) || n < 0.01 || n > 100) throw new InputError(`流量倍率要是 0.01 到 100 之间的数,${empty}`);
   return Math.round(n * 100) / 100;
 }
 

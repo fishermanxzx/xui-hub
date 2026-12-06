@@ -747,6 +747,21 @@ test('客户已用:面板倍率算进额度;删线路后它的流量留在已用
     // 没改倍率的修改不去动客户端
     assert.deepEqual((await call('PATCH', `/panels/${hk.id}`, { tags: ['x'] })).body.ops, []);
 
+    // 线路自己的倍率:设成 3 当场超额停用,改回跟着面板(2)马上恢复;不合法的不改
+    const lr = (await call('PATCH', `/customers/${c.id}/lines/${first}`, { traffic_ratio: 3 })).body;
+    assert.deepEqual([lr.traffic_ratio, lr.panel_ratio, lr.ratio, lr.used_down, lr.ops.map((o: any) => [o.action, o.ok])], [3, 2, 3, 2700, [['disable', true]]]);
+    assert.equal((await call('GET', '/customers')).body[0].state, 'over_quota');
+    // 面板倍率改了,设了自己倍率的线路不跟着变
+    assert.deepEqual((await call('PATCH', `/panels/${hk.id}`, { traffic_ratio: 1 })).body.ops, []);
+    assert.equal((await call('GET', '/customers')).body[0].used, 3000);
+    await call('PATCH', `/panels/${hk.id}`, { traffic_ratio: 2 });
+    const lf = (await call('PATCH', `/customers/${c.id}/lines/${first}`, { traffic_ratio: null })).body;
+    assert.deepEqual([lf.traffic_ratio, lf.ratio, lf.ops.map((o: any) => o.action)], [null, 2, ['enable']]);
+    // 只改节点名、倍率没变:不去动客户端
+    assert.deepEqual((await call('PATCH', `/customers/${c.id}/lines/${first}`, { node_name: 'x', traffic_ratio: '' })).body.ops, []);
+    const bad = await call('PATCH', `/customers/${c.id}/lines/${first}`, { traffic_ratio: 0 });
+    assert.deepEqual([bad.status, bad.body.error], [400, '流量倍率要是 0.01 到 100 之间的数,留空 = 跟着面板']);
+
     // 删线路:流量留在已用里,计费的按删时的倍率 2 折好
     assert.deepEqual((await call('DELETE', `/customers/${c.id}/lines/${first}`)).body, { ok: true });
     v = (await call('GET', '/customers')).body[0];

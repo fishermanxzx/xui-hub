@@ -21,6 +21,7 @@ import {
   markLineAuto,
   previewPanelRatio,
   resetSubToken,
+  setLineRatio,
   touchSubFetch,
   updateCustomer,
   updateLineStats,
@@ -240,6 +241,42 @@ test('改面板倍率前预览:上面每位客户改完的已用、谁会超额;
   assert.deepEqual(previewPanelRatio(db, p.id, 2).map((r) => [r.name, r.used_after, r.over_after]), [['a', 1200, true], ['b', 800, true]]);
   // 预览不改任何东西
   assert.deepEqual([getPanel(db, p.id)!.traffic_ratio, getCustomer(db, a)!.used], [1, 600]);
+});
+
+test('线路自己的倍率:设了按它算,没设跟着面板;改面板倍率不影响设了的线路(预览也不算它们);删线路按线路的倍率结转', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'p');
+  updatePanel(db, p.id, { traffic_ratio: 2 });
+  const c = createCustomer(db, { name: 'a', quota_bytes: 10_000 });
+  const own = line(db, c, p.id, 'own');
+  const follow = line(db, c, p.id, 'follow');
+  updateLineStats(db, own.id, { up: 100, down: 300, enable: true, last_online: 0 });
+  updateLineStats(db, follow.id, { up: 10, down: 20, enable: true, last_online: 0 });
+  let v = getCustomer(db, c)!;
+  assert.deepEqual(v.lines.map((l) => [l.traffic_ratio, l.panel_ratio, l.ratio]), [[null, 2, 2], [null, 2, 2]]);
+  assert.equal(v.used, 800 + 60);
+
+  setLineRatio(db, own.id, 0.5);
+  v = getCustomer(db, c)!;
+  assert.deepEqual(v.lines.map((l) => [l.traffic_ratio, l.panel_ratio, l.ratio, l.used_up, l.used_down]), [[0.5, 2, 0.5, 50, 150], [null, 2, 2, 20, 40]]);
+  assert.deepEqual([v.used, v.actual_used], [200 + 60, 430]);
+
+  // 面板改成 3:只有跟着面板的那条变;预览也只算它
+  assert.deepEqual(previewPanelRatio(db, p.id, 3).map((r) => [r.used_before, r.used_after]), [[260, 290]]);
+  updatePanel(db, p.id, { traffic_ratio: 3 });
+  assert.deepEqual(getCustomer(db, c)!.lines.map((l) => l.ratio), [0.5, 3]);
+  assert.equal(getCustomer(db, c)!.used, 200 + 90);
+
+  // 删掉自己设了倍率的那条:按 0.5 结转,已用不变
+  deleteLine(db, own.id);
+  v = getCustomer(db, c)!;
+  assert.deepEqual([v.used, v.carried_used_up, v.carried_used_down, v.carried_up, v.carried_down], [290, 50, 150, 100, 300]);
+
+  // 设回跟着面板
+  setLineRatio(db, follow.id, 1.5);
+  setLineRatio(db, follow.id, null);
+  assert.deepEqual([getLine(db, follow.id)!.traffic_ratio, getLine(db, follow.id)!.ratio], [null, 3]);
+  assert.throws(() => setLineRatio(db, 999, 2), /线路不存在/);
 });
 
 test('删线路 / 强制删面板:线路本期用掉的流量结转到客户身上,已用不变(计费用量按删时那块面板的倍率折好存下);线路计数在面板上清零也照样结转', () => {
