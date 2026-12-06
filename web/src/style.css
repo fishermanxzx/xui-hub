@@ -273,6 +273,28 @@ label.field > textarea {
   font-weight: 400;
 }
 
+/*
+ * 触屏上输入框的字不小于 16px:iPhone 点到字号小于 16px 的输入框会自动把页面放大,
+ * 弹窗右半边跑到屏幕外,下拉框的箭头、按钮都看不见
+ */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* iPhone 的日期框自带最小宽度、文字居中,会把弹窗撑宽;去掉系统样式,和别的输入框一样宽、靠左 */
+@supports (-webkit-touch-callout: none) {
+  input[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-height: 32px;
+    text-align: left;
+  }
+}
+
 /* ---------- 页头:标题 + 一行概况 + 右边的操作;长说明收在「说明」里 ---------- */
 .page-head {
   display: flex;

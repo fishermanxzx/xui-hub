@@ -4,6 +4,7 @@
 // 键盘:回车 / 空格 / 下键打开,上下 / Home / End 移动,回车选中,Esc / Tab 关闭。
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../i18n';
+import { inView } from './menuPlace';
 
 export interface MenuItem {
   label: string;
@@ -115,11 +116,13 @@ function onDocDown(e: MouseEvent): void {
   if (trigger.value?.contains(target) || menu.value?.contains(target)) return;
   hide();
 }
+// 页面 / 弹窗滚了、窗口变了:跟着按钮挪,按钮滚出屏幕才收起(见 inView)
+const follow = (): void => (inView(trigger.value) ? position() : hide());
 function onScroll(e: Event): void {
   if (menu.value?.contains(e.target as Node)) return;
-  hide();
+  follow();
 }
-const onResize = (): void => hide();
+const onResize = follow;
 
 function listen(on: boolean): void {
   const fn = on ? 'addEventListener' : 'removeEventListener';
