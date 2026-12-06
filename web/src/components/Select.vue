@@ -5,7 +5,7 @@
 // searchable:选项多(超过 8 个)时菜单顶上有搜索框,按名字过滤;在搜索框里上下移动、回车选中(同 MultiSelect)。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../i18n';
-import { menuPlace } from './menuPlace';
+import { inView, menuPlace } from './menuPlace';
 
 export interface SelectOption<V> {
   value: V;
@@ -149,15 +149,14 @@ function onDocDown(e: MouseEvent): void {
   if (trigger.value?.contains(target) || menu.value?.contains(target)) return;
   hide();
 }
-// 在搜索框里输字时(手机弹键盘会滚页面 / 改窗口大小)跟着挪,不收起
-const typing = () => !!search.value && document.activeElement === search.value;
+// 页面 / 弹窗滚了、窗口变了:跟着按钮挪,按钮滚出屏幕才收起(见 inView)
+const follow = (): void => (inView(trigger.value) ? position() : hide());
 function onScroll(e: Event): void {
-  // 菜单自己滚动不算;页面或弹窗滚了,位置就对不上了,直接收起
+  // 菜单自己滚动不算
   if (menu.value?.contains(e.target as Node)) return;
-  if (typing()) position();
-  else hide();
+  follow();
 }
-const onResize = (): void => (typing() ? position() : hide());
+const onResize = follow;
 
 function listen(on: boolean): void {
   const fn = on ? 'addEventListener' : 'removeEventListener';

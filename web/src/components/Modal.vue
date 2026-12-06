@@ -37,6 +37,8 @@ const emit = defineEmits<{ close: [] }>();
 .modal {
   width: 100%;
   max-width: 560px;
+  /* 里面有撑宽的东西(手机上的日期框等)也不超出屏幕 */
+  min-width: 0;
   box-shadow: var(--lift);
 }
 .modal.wide {
