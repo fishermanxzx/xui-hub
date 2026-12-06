@@ -25,6 +25,7 @@ import {
   listCustomers,
   resetSubToken,
   setLineName,
+  setLineRatio,
   updateCustomer,
   type CustomerView,
   type Line,
@@ -802,13 +803,20 @@ export function apiRouter(deps: RouteDeps): Router {
       return withClient(panel, async (client) => ({ links: renameLinks(await client.clientLinks(line.email), lineNodeName(line)) }));
     }),
   );
-  // 改线路的自定义节点名(只改这里,面板上不动;下次拉订阅生效)
+  // 改线路的自定义节点名(只改这里,面板上不动;下次拉订阅生效)、线路自己的流量倍率(null = 跟着面板)。
+  // 倍率变了:这位客户的已用当场重算,马上执行一次停用 / 恢复(不等下一轮同步)
   r.patch(
     '/customers/:id/lines/:lid',
-    wrap((req) => {
+    wrap(async (req) => {
       const line = lineOf(req);
-      if (req.body?.node_name !== undefined) setLineName(db, line.id, validNodeName(req.body.node_name));
-      return getLine(db, line.id);
+      const body = req.body ?? {};
+      const name = body.node_name !== undefined ? validNodeName(body.node_name) : undefined;
+      const ratio = body.traffic_ratio !== undefined ? (body.traffic_ratio === null || body.traffic_ratio === '' ? null : validRatio(body.traffic_ratio, '留空 = 跟着面板')) : undefined;
+      if (name !== undefined) setLineName(db, line.id, name);
+      if (ratio !== undefined) setLineRatio(db, line.id, ratio);
+      const after = getLine(db, line.id)!;
+      const ops = after.ratio !== line.ratio ? await enforceCustomers(db, deps.clientFor, line.customer_id) : [];
+      return { ...after, ops };
     }),
   );
   // 线路的出口规则:写到这块面板的 Xray 路由并重启 Xray,整组替换,空数组 = 去掉

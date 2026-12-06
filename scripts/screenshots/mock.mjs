@@ -101,7 +101,7 @@ const panelRules = {
     { key: '3c4d5e6f708192a3', when: { ip: ['geoip:telegram'] }, to: { kind: 'block', tag: 'blocked' }, active: true, users: 3, own: false, takeover: null, why: '点名了 3 个客户端,只能去 3x-ui 里改' },
   ],
 };
-for (const l of lines) Object.assign(l, { panel_node_name: panels.find((x) => x.id === l.panel_id)?.node_name ?? '', panel_ratio: 1, used_up: l.up, used_down: l.down });
+for (const l of lines) Object.assign(l, { panel_node_name: panels.find((x) => x.id === l.panel_id)?.node_name ?? '', panel_ratio: 1, traffic_ratio: null, ratio: 1, used_up: l.up, used_down: l.down });
 for (const x of panels) Object.assign(x, { line_count: lines.filter((l) => l.panel_id === x.id).length, exit_line_count: lines.filter((l) => l.exit_panel_id === x.id).length, customer_count: new Set(lines.filter((l) => l.panel_id === x.id).map((l) => l.customer_id)).size });
 for (const x of socks) {
   // 和服务端一样:used_by = xui-hub 让它当出口的(出口 / 出口规则);seen_by 再加上面板路由规则指向它的
@@ -212,6 +212,28 @@ createServer((req, res) => {
       const row = list.find((x) => x.id === Number(m0[2]));
       if (row) Object.assign(row, Object.fromEntries(Object.entries(JSON.parse(raw || '{}')).filter(([, v]) => v !== undefined)));
       json(row ?? {});
+    });
+    return;
+  }
+  // 线路单独设倍率:这条线路按新倍率现算,客户已用跟着重算
+  if (req.method === 'PATCH' && (m0 = p.match(/^\/api\/customers\/(\d+)\/lines\/(\d+)$/))) {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      const c = customers.find((x) => x.id === Number(m0[1]));
+      const l = c?.lines.find((x) => x.id === Number(m0[2]));
+      if (!l) return json({});
+      if (body.node_name !== undefined) l.node_name = body.node_name;
+      if (body.traffic_ratio !== undefined) {
+        l.traffic_ratio = body.traffic_ratio;
+        l.ratio = body.traffic_ratio ?? l.panel_ratio;
+        Object.assign(l, { used_up: Math.round(l.up * l.ratio), used_down: Math.round(l.down * l.ratio) });
+        c.used_up = c.lines.reduce((s, x) => s + x.used_up, 0);
+        c.used_down = c.lines.reduce((s, x) => s + x.used_down, 0);
+        c.used = c.used_up + c.used_down;
+      }
+      json({ ...l, ops: [] });
     });
     return;
   }

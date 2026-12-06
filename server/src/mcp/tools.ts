@@ -88,7 +88,7 @@ function customerView(c: any, ctx: ToolContext) {
     remark: c.remark,
     state: c.state,
     quota_gb: c.quota_bytes ? +(c.quota_bytes / GB).toFixed(2) : null,
-    // 已用 = 计费用量(各线路实际流量 × 所在面板的倍率),额度按它算;actual_used_gb 是实际流量(含删掉的线路结转过来的)
+    // 已用 = 计费用量(各线路实际流量 × 线路的倍率,没单独设就是所在面板的),额度按它算;actual_used_gb 是实际流量(含删掉的线路结转过来的)
     used_gb: +(c.used / GB).toFixed(2),
     actual_used_gb: +((c.actual_used ?? c.used) / GB).toFixed(2),
     expire_at: iso(c.expire_at),
@@ -135,6 +135,9 @@ function customerView(c: any, ctx: ToolContext) {
       exit: l.kind === 'relay' ? l.exit_label || l.exit_panel_name || l.exit_socks_name : null,
       enabled: l.enable,
       used_gb: +((l.up + l.down) / GB).toFixed(2),
+      // 流量倍率:计费用量 = 实际 × 它;ratio_from_panel = 线路没单独设,跟着面板的
+      ratio: l.ratio,
+      ratio_from_panel: l.traffic_ratio == null ? true : undefined,
     })),
   };
 }
@@ -200,7 +203,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_customers',
     title: '客户列表',
-    description: '列出全部客户:状态(active 正常 / expired 已到期 / over_quota 已超额)、已用(used_gb 是计费用量 = 各线路实际流量 × 所在面板的流量倍率,actual_used_gb 是实际流量)和总流量、到期时间、月费(monthly_fee,null = 没填)、订阅链接、线路。',
+    description: '列出全部客户:状态(active 正常 / expired 已到期 / over_quota 已超额)、已用(used_gb 是计费用量 = 各线路实际流量 × 线路的流量倍率(线路上的 ratio:单独设的,没设就是所在面板的),actual_used_gb 是实际流量)和总流量、到期时间、月费(monthly_fee,null = 没填)、订阅链接、线路。',
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
     run: async (_a, ctx) => (await call(ctx, 'GET', '/customers')).map((c: any) => customerView(c, ctx)),
@@ -477,6 +480,26 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'set_line_ratio',
+    title: '设线路倍率',
+    description:
+      '给一条线路单独设流量倍率:这条线路的计费用量 = 实际流量 × 它(客户已用、额度、超额停用、订阅里显示的都按计费用量算);null = 不单独设,跟着所在面板的倍率。' +
+      '改完这位客户本期已用当场重算,超了额度会马上停用、回到额度内会马上恢复;已经结转的(删掉的线路等)不重算。',
+    inputSchema: obj(
+      {
+        customer_id: customerId,
+        line_id: int('线路 id', { minimum: 1 }),
+        ratio: { type: ['number', 'null'], minimum: 0.01, maximum: 100, description: '倍率,0.01 到 100,保留两位小数;null = 跟着面板' },
+      },
+      ['customer_id', 'line_id', 'ratio'],
+    ),
+    annotations: { destructiveHint: false, idempotentHint: true },
+    run: async (a, ctx) => {
+      const l = await call(ctx, 'PATCH', `/customers/${Number(a.customer_id)}/lines/${Number(a.line_id)}`, { traffic_ratio: a.ratio ?? null });
+      return { line_id: l.id, ratio: l.ratio, ratio_from_panel: l.traffic_ratio == null, used_gb: +((l.used_up + l.used_down) / GB).toFixed(2), ops: l.ops };
+    },
+  },
+  {
     name: 'set_line_rules',
     title: '设置线路的出口规则',
     description:
@@ -558,7 +581,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_panels',
     title: '面板列表',
-    description: '列出接入的 3x-ui 面板:id、名称、IP、是否连得上、版本、入站和客户端数量、标签、流量倍率(traffic_ratio:这块面板上线路的计费用量 = 实际流量 × 它,默认 1;改倍率在后台面板页)、月成本和到期时间。开线路前用它拿 panel_id。',
+    description: '列出接入的 3x-ui 面板:id、名称、IP、是否连得上、版本、入站和客户端数量、标签、流量倍率(traffic_ratio:这块面板上线路的计费用量 = 实际流量 × 它,默认 1;改倍率在后台面板页;单独设了倍率的线路(set_line_ratio)不跟它)、月成本和到期时间。开线路前用它拿 panel_id。',
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
     run: async (_a, ctx) =>

@@ -89,6 +89,12 @@ test('MCP 握手协议 + API 令牌:initialize、tools/list、建客户开线路
     assert.equal(exitBad.body.result.isError, true);
     const direct = toolJson(await call('change_line_exit', { customer_id: c.id, direct: true }));
     assert.deepEqual([direct.changed.length, direct.changed[0].exit, direct.failed], [1, '直出', []]);
+    // 线路单独设倍率;null = 跟着面板
+    const ratio = toolJson(await call('set_line_ratio', { customer_id: c.id, line_id: line.line_id, ratio: 1.5 }));
+    assert.deepEqual([ratio.ratio, ratio.ratio_from_panel, ratio.ops], [1.5, false, []]);
+    assert.deepEqual(toolJson(await call('list_customers')).find((x: any) => x.id === c.id).lines.map((l: any) => [l.ratio, l.ratio_from_panel]), [[1.5, undefined]]);
+    assert.deepEqual(toolJson(await call('set_line_ratio', { customer_id: c.id, line_id: line.line_id, ratio: null })).ratio_from_panel, true);
+    assert.equal((await call('set_line_ratio', { customer_id: c.id, line_id: line.line_id, ratio: 0 })).body.result.isError, true);
     const renewed = toolJson(await call('renew_customer', { customer_id: c.id, days: 30 }));
     assert.ok(Math.abs(Date.parse(renewed.expire_at) - Date.parse(c.expire_at) - 30 * 86_400_000) < 1000);
     assert.deepEqual([renewed.payment.amount, renewed.payment.days, renewed.last_payment], [null, 30, null]);

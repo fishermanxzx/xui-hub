@@ -168,3 +168,16 @@ test('迁移 31:账本记录加上关联(老记录都是没关联);SOCKS 的 id 
   deleteSocks(old as any, a);
   assert.equal(createSocks(old as any, { name: 'b', address: '1.2.3.4:2' }), 5);
 });
+
+test('迁移 37:线路加上自己的倍率,老线路都是跟着面板(NULL)', () => {
+  const old = new Database(':memory:');
+  const last = 36; // 迁移 37 在数组里是第 36 个
+  for (let i = 0; i < last; i++) old.exec(MIGRATIONS[i]);
+  old.pragma(`user_version = ${last}`);
+  old.prepare("INSERT INTO customers (id, name, sub_token, created_at, updated_at) VALUES (1, 'x', 'tok1', 0, 0)").run();
+  old.prepare("INSERT INTO panels (id, name, base_url, token, created_at) VALUES (1, 'p', 'https://p.example:2053/x', 't', 0)").run();
+  old.prepare("INSERT INTO lines (id, customer_id, kind, panel_id, inbound_id, inbound_remark, protocol, email, created_at) VALUES (1, 1, 'direct', 1, 1, '', 'vless', 'e', 0)").run();
+  old.exec(MIGRATIONS[last]);
+  assert.equal(MIGRATIONS.length, 37);
+  assert.deepEqual(old.prepare('SELECT traffic_ratio FROM lines').get(), { traffic_ratio: null });
+});

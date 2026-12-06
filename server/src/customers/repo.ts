@@ -33,8 +33,12 @@ export interface Line {
   node_name: string;
   /** 线路所在面板的节点名:线路自己没设时用它;也空 = 用面板生成的名字 */
   panel_node_name: string;
-  /** 所在面板的流量倍率:这条线路的计费用量 = up / down × 它 */
+  /** 所在面板的流量倍率 */
   panel_ratio: number;
+  /** 线路自己设的流量倍率;null = 跟着面板(panel_ratio) */
+  traffic_ratio: number | null;
+  /** 这条线路实际用的倍率:自己设了用自己的,没设用面板的。计费用量 = up / down × 它 */
+  ratio: number;
   /** 面板上实际的出口(按 Xray 路由规则顺序,同步时读);null = 还没读到 */
   routes: RouteHop[] | null;
   routes_at: number;
@@ -46,7 +50,7 @@ export interface Line {
   /** 最近一次同步到的客户端流量与状态(实际流量) */
   up: number;
   down: number;
-  /** 本期计费用量 = 实际 × 所在面板的倍率 */
+  /** 本期计费用量 = 实际 × ratio */
   used_up: number;
   used_down: number;
   enable: boolean;
@@ -194,7 +198,7 @@ function parseRoutes(v: unknown): RouteHop[] | null {
 export const billed = (bytes: number, ratio: number) => Math.round(bytes * ratio);
 
 function toLine(row: any): Line {
-  const ratio = row.panel_ratio ?? 1;
+  const ratio = row.traffic_ratio ?? row.panel_ratio ?? 1;
   return {
     id: row.id,
     customer_id: row.customer_id,
@@ -214,7 +218,9 @@ function toLine(row: any): Line {
     exit_label: row.exit_label,
     node_name: row.node_name ?? '',
     panel_node_name: row.panel_node_name ?? '',
-    panel_ratio: ratio,
+    panel_ratio: row.panel_ratio ?? 1,
+    traffic_ratio: row.traffic_ratio ?? null,
+    ratio,
     routes: parseRoutes(row.routes),
     routes_at: row.routes_at ?? 0,
     rules: parseRules(row.rules),
@@ -253,7 +259,7 @@ function withLines(db: DB, rows: any[], now = Date.now()): CustomerView[] {
     // 手动减过时结转是负数,加起来不让它小于 0
     const actual_up = Math.max(0, lines.reduce((s, l) => s + l.up, 0) + (c.carried_up ?? 0));
     const actual_down = Math.max(0, lines.reduce((s, l) => s + l.down, 0) + (c.carried_down ?? 0));
-    // 计费用量:每条线路按所在面板的倍率算,结转的用结转时折好的数
+    // 计费用量:每条线路按自己的倍率算(没设就是所在面板的),结转的用结转时折好的数
     const used_up = Math.max(0, lines.reduce((s, l) => s + l.used_up, 0) + (c.carried_used_up ?? 0));
     const used_down = Math.max(0, lines.reduce((s, l) => s + l.used_down, 0) + (c.carried_used_down ?? 0));
     const used = used_up + used_down;
@@ -408,8 +414,8 @@ export function zeroLineTraffic(db: DB, lineId: number, now = Date.now()): void 
 }
 
 /**
- * 把流量结转到客户身上(删线路、面板上的计数被清零时用):up / down 是实际流量,ratio 是那块面板当时的倍率,
- * 计费用量按它折好一起存下(之后改面板倍率不动已经结转的)。up / down 可以是负数(手动减)
+ * 把流量结转到客户身上(删线路、面板上的计数被清零时用):up / down 是实际流量,ratio 是那条线路当时的倍率,
+ * 计费用量按它折好一起存下(之后改倍率不动已经结转的)。up / down 可以是负数(手动减)
  */
 export function carryTraffic(db: DB, customerId: number, up: number, down: number, ratio: number): void {
   if (up || down) db.prepare('UPDATE customers SET carried_up = carried_up + ?, carried_down = carried_down + ?, carried_used_up = carried_used_up + ?, carried_used_down = carried_used_down + ? WHERE id = ?').run(up, down, billed(up, ratio), billed(down, ratio), customerId);
@@ -451,12 +457,15 @@ export interface RatioPreviewRow {
   over_after: boolean;
 }
 
-/** 面板(一块或几块一起)改成 ratio 之后,上面每位客户的已用会变成多少、谁会超额(线路现算,已经结转的不动) */
+/**
+ * 面板(一块或几块一起)改成 ratio 之后,上面每位客户的已用会变成多少、谁会超额(线路现算,已经结转的不动)。
+ * 自己设了倍率的线路不跟面板走,不算在里面
+ */
 export function previewPanelRatio(db: DB, panelIds: number | number[], ratio: number): RatioPreviewRow[] {
   const ids = new Set(Array.isArray(panelIds) ? panelIds : [panelIds]);
   const out: RatioPreviewRow[] = [];
   for (const c of listCustomers(db)) {
-    const mine = c.lines.filter((l) => ids.has(l.panel_id));
+    const mine = c.lines.filter((l) => ids.has(l.panel_id) && l.traffic_ratio == null);
     if (!mine.length) continue;
     const delta = mine.reduce((s, l) => s + billed(l.up, ratio) + billed(l.down, ratio) - l.used_up - l.used_down, 0);
     const used_after = Math.max(0, c.used + delta);
@@ -550,10 +559,15 @@ export function setLineName(db: DB, id: number, name: string): void {
   if (!db.prepare('UPDATE lines SET node_name = ? WHERE id = ?').run(name, id).changes) throw new InputError('线路不存在');
 }
 
+/** 改线路自己的流量倍率;null = 跟着面板。本期已用当场按新倍率重算(已经结转的不动) */
+export function setLineRatio(db: DB, id: number, ratio: number | null): void {
+  if (!db.prepare('UPDATE lines SET traffic_ratio = ? WHERE id = ?').run(ratio, id).changes) throw new InputError('线路不存在');
+}
+
 /** 删线路记录;它本期用掉的流量结转到客户身上,客户的已用不会因为删线路变少 */
 export function deleteLine(db: DB, id: number): void {
   db.transaction(() => {
-    const line = db.prepare('SELECT l.customer_id, l.up, l.down, p.traffic_ratio AS ratio FROM lines l JOIN panels p ON p.id = l.panel_id WHERE l.id = ?').get(id) as { customer_id: number; up: number; down: number; ratio: number } | undefined;
+    const line = db.prepare('SELECT l.customer_id, l.up, l.down, COALESCE(l.traffic_ratio, p.traffic_ratio) AS ratio FROM lines l JOIN panels p ON p.id = l.panel_id WHERE l.id = ?').get(id) as { customer_id: number; up: number; down: number; ratio: number } | undefined;
     if (!line) throw new InputError('线路不存在');
     carryTraffic(db, line.customer_id, line.up ?? 0, line.down ?? 0, line.ratio ?? 1);
     db.prepare('DELETE FROM lines WHERE id = ?').run(id);

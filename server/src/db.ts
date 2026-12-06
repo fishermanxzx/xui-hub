@@ -451,6 +451,10 @@ export const MIGRATIONS: string[] = [
   UPDATE socks_proxies SET check_ok_at = check_at WHERE check_ok = 1;
   UPDATE socks_proxies SET check_fail_count = 1, check_fail_since = check_at WHERE check_ok = 0;
   `,
+  `
+  -- 37:线路自己的流量倍率。NULL = 跟着所在面板的倍率;设了就按它算这条线路的计费用量(同一块面板上的其它线路不受影响)
+  ALTER TABLE lines ADD COLUMN traffic_ratio REAL;
+  `,
 ];
 
 export function openDb(file: string): DB {

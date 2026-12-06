@@ -213,6 +213,16 @@ test('操作日志:线路换出口写成「直出 → SOCKS isp」;批量写换�
     await call('POST', `/customers/${c.id}/swap-exit`, { from: { kind: 'socks', socks_id: s.id }, to: { kind: 'direct' } });
     const sw = listOpLog(db).rows[0];
     assert.deepEqual([sw.summary, sw.customer_id], ['给「张三」换出口 IP:SOCKS isp → 直出(换好 1 条线路)', c.id]);
+    // 线路自己的倍率、节点名:改了什么写什么,没变不记
+    await call('PATCH', `/customers/${c.id}/lines/${l.id}`, { traffic_ratio: 2 });
+    assert.equal(summaries(db)[0], `改「张三」线路 hk · ${l.email}:流量倍率 跟着面板(×1) → ×2(本期已用按新倍率重算)`);
+    const m = listOpLog(db).rows.length;
+    await call('PATCH', `/customers/${c.id}/lines/${l.id}`, { traffic_ratio: '2' });
+    assert.equal(listOpLog(db).rows.length, m);
+    await call('PATCH', `/customers/${c.id}/lines/${l.id}`, { traffic_ratio: null, node_name: '专线' });
+    assert.equal(summaries(db)[0], `改「张三」线路 hk · ${l.email}:节点名 (默认) → 专线;流量倍率 ×2 → 跟着面板(×1)(本期已用按新倍率重算)`);
+    await call('PATCH', `/customers/${c.id}/lines/${l.id}`, { traffic_ratio: 500 });
+    assert.equal(summaries(db)[0], `改「张三」线路 hk · ${l.email} 的流量倍率`);
   } finally {
     await new Promise((r) => server.close(r));
   }
