@@ -9,9 +9,10 @@ import PanelCard from '../components/PanelCard.vue';
 import GlobeBlock from '../components/GlobeBlock.vue';
 import RoomList from '../components/RoomList.vue';
 import MultiSelect from '../components/MultiSelect.vue';
+import { DUE_FILTERS, HEALTH_FILTERS, USE_FILTERS, matchDue, matchPanel, panelHealth, panelUsers, type PanelFilter } from '../assetQuery';
 import PanelRatioBatch from '../components/PanelRatioBatch.vue';
 import AccessLogPanels from '../components/AccessLogPanels.vue';
-import type { SelectOption } from '../components/Select.vue';
+import Select, { type SelectOption } from '../components/Select.vue';
 import { panelIp } from '../customerQuery';
 import { panelRooms } from '../rooms';
 import { parseCoords, type GlobePoint } from '../geoRegions';
@@ -194,7 +195,24 @@ const ipOptions = computed<SelectOption<string>[]>(() => {
     .map(([ip, list]) => ({ value: ip, label: list.length ? t('panels.ipOption', { ip, names: list.join('、') }) : ip }));
 });
 const ipLabel = computed(() => (!pickedIps.value.length ? t('panels.allIps') : pickedIps.value.length === 1 ? pickedIps.value[0] : t('panels.ipsPicked', { n: pickedIps.value.length })));
-const filtering = computed(() => !!panelQ.value.trim() || !!pickedIps.value.length || !!pickedTags.value.length);
+// ---------- 状态 / 到期 / 在用 ----------
+const pf = ref<PanelFilter>({ health: '', due: '', use: '' });
+/** 选项后面的数是全部面板里符合的块数 */
+const countPanels = (pred: (p: Panel) => boolean) => panels.value.filter(pred).length;
+const opt = (label: string, n: number) => t('filter.option', { label, n });
+const healthOptions = computed<SelectOption<PanelFilter['health']>[]>(() => [
+  { value: '', label: t('filter.allHealth') },
+  ...HEALTH_FILTERS.map((h) => ({ value: h, label: opt(t(`filter.panelHealth.${h}`), countPanels((p) => panelHealth(p) === h)) })),
+]);
+const dueOptions = computed<SelectOption<PanelFilter['due']>[]>(() => [
+  { value: '', label: t('filter.allDue') },
+  ...DUE_FILTERS.map((d) => ({ value: d, label: opt(t(`filter.due.${d}`), countPanels((p) => matchDue(p.expire_at, d))) })),
+]);
+const useOptions = computed<SelectOption<PanelFilter['use']>[]>(() => [
+  { value: '', label: t('filter.allUse') },
+  ...USE_FILTERS.map((u) => ({ value: u, label: opt(t(`filter.panelUse.${u}`), countPanels((p) => (u === 'used') === panelUsers(p) > 0)) })),
+]);
+const filtering = computed(() => !!panelQ.value.trim() || !!pickedIps.value.length || !!pickedTags.value.length || !!pf.value.health || !!pf.value.due || !!pf.value.use);
 // ---------- 批量改倍率 ----------
 const ratioOpen = ref(false);
 async function ratioDone() {
@@ -207,8 +225,9 @@ function clearFilters() {
   panelQ.value = '';
   pickedIps.value = [];
   pickedTags.value = [];
+  pf.value = { health: '', due: '', use: '' };
 }
-/** 按标签(任一个)、IP(任一个)、搜索(名称 / IP / 地址 / 节点名)筛出来的面板 */
+/** 按标签(任一个)、IP(任一个)、状态 / 到期 / 在用、搜索(名称 / IP / 地址 / 节点名)筛出来的面板 */
 const shownPanels = computed(() => {
   const q = panelQ.value.trim().toLowerCase();
   const ips = new Set(pickedIps.value);
@@ -216,6 +235,7 @@ const shownPanels = computed(() => {
     (p) =>
       (!pickedTags.value.length || p.tags?.some((x) => pickedTags.value.includes(x))) &&
       (!ips.size || ips.has(panelIp(p))) &&
+      matchPanel(p, pf.value) &&
       (!q || [p.name, panelIp(p), p.base_url, p.node_name].some((x) => x?.toLowerCase().includes(q))),
   );
 });
@@ -317,8 +337,8 @@ onUnmounted(() => clearInterval(timer));
       <p v-if="panels.length" class="ph-sum">
         <span>{{ t('cost.total', { total: fmtCost(summary.total) }) }}</span>
         <span v-if="summary.unset">{{ t('cost.unset', { n: summary.unset }) }}</span>
-        <span v-if="summary.soon" class="text-warn">{{ t('cost.soon', { n: summary.soon }) }}</span>
-        <span v-if="summary.overdue" class="text-err">{{ t('cost.overdue', { n: summary.overdue }) }}</span>
+        <button v-if="summary.soon" type="button" class="link sum text-warn" :aria-pressed="pf.due === 'soon'" @click="pf.due = pf.due === 'soon' ? '' : 'soon'">{{ t('cost.soon', { n: summary.soon }) }}</button>
+        <button v-if="summary.overdue" type="button" class="link sum text-err" :aria-pressed="pf.due === 'overdue'" @click="pf.due = pf.due === 'overdue' ? '' : 'overdue'">{{ t('cost.overdue', { n: summary.overdue }) }}</button>
       </p>
       <details class="about">
         <summary>{{ t('common.about') }}</summary>
@@ -338,7 +358,7 @@ onUnmounted(() => clearInterval(timer));
     </div>
   </header>
 
-  <div v-if="panels.length" class="p-filters">
+  <div v-if="panels.length" class="asset-filters" role="group" :aria-label="t('filter.group')">
     <label class="search">
       <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
       <input v-model="panelQ" type="search" :placeholder="t('panels.searchPlaceholder')" :aria-label="t('panels.search')" />
@@ -353,6 +373,9 @@ onUnmounted(() => clearInterval(timer));
       :search-placeholder="t('panels.searchIp')"
       :class="{ set: pickedIps.length }"
     />
+    <Select v-model="pf.health" :options="healthOptions" :aria-label="t('filter.filterHealth')" :class="{ set: pf.health }" />
+    <Select v-model="pf.due" :options="dueOptions" :aria-label="t('filter.filterDue')" :class="{ set: pf.due }" />
+    <Select v-model="pf.use" :options="useOptions" :aria-label="t('filter.filterUse')" :class="{ set: pf.use }" />
     <span v-if="filtering" class="filter-sum">
       <span class="muted small">{{ t('panels.shown', { n: shownPanels.length, total: panels.length }) }}</span>
       <button type="button" class="link small" @click="clearFilters">{{ t('panels.clearFilters') }}</button>
@@ -378,6 +401,7 @@ onUnmounted(() => clearInterval(timer));
     </div>
   </div>
   <div v-if="!panels.length" class="empty sheet">{{ t('panels.empty') }}</div>
+  <div v-else-if="!shownPanels.length" class="empty sheet">{{ t('filter.noMatch') }}</div>
 
   <Modal v-if="ratioOpen" :title="t('ratioBatch.title')" @close="ratioOpen = false">
     <!-- 有筛选时默认勾上筛出来的面板 -->
@@ -457,66 +481,6 @@ onUnmounted(() => clearInterval(timer));
 }
 .node-hint {
   margin-top: -6px;
-}
-.p-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin-bottom: 10px;
-}
-.search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 1 1 240px;
-  max-width: 360px;
-  padding: 0 10px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--sheet);
-  color: var(--ink-faint);
-}
-.search:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: transparent;
-}
-.search input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  padding: 5px 0;
-  background: none;
-  outline: none;
-}
-.p-filters :deep(button.select) {
-  max-width: 260px;
-  padding: 5px 8px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-soft);
-}
-.p-filters :deep(button.select:hover:not(:disabled)) {
-  border-color: var(--rule);
-  background: var(--sheet);
-}
-.p-filters :deep(button.select.set) {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: transparent;
-}
-.filter-sum {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-@media (max-width: 640px) {
-  .search {
-    flex-basis: 100%;
-    max-width: none;
-  }
 }
 .tag-filter {
   display: flex;

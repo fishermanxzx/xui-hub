@@ -11,6 +11,9 @@ import RoomList from '../components/RoomList.vue';
 import { socksRooms } from '../rooms';
 import { parseCoords, type GlobePoint } from '../geoRegions';
 import Modal from '../components/Modal.vue';
+import MultiSelect from '../components/MultiSelect.vue';
+import Select, { type SelectOption } from '../components/Select.vue';
+import { DUE_FILTERS, HEALTH_FILTERS, USE_FILTERS, emptySocksQuery, matchDue, matchSocks, socksHealth, socksRegion, type SocksQuery } from '../assetQuery';
 import { costSummary, dateInputToMs, dueClass, fmtAgo, fmtCost, fmtDate, fmtDateTime, fmtDue, msToDateInput, region } from '../format';
 import { toast, toastError } from '../toast';
 import type { Customer, Socks, SocksInput } from '../types';
@@ -57,7 +60,47 @@ async function loadRoomData() {
     /* 取不到就按 80 */
   }
 }
-const rooms = computed(() => socksRooms(customers.value, list.value));
+// ---------- 筛选:搜索 / 状态 / 在用 / 到期 / 地区,机房、表格、地球都只显示筛出来的 ----------
+const query = ref<SocksQuery>(emptySocksQuery());
+const regionName = (code: string) => region(code) || code;
+const shown = computed(() => list.value.filter((s) => matchSocks(s, query.value, regionName)));
+const filtering = computed(() => {
+  const f = query.value;
+  return !!f.q.trim() || !!f.health || !!f.due || !!f.use || !!f.regions.length;
+});
+const clearFilters = () => (query.value = emptySocksQuery());
+/** 选项后面的数是全部 SOCKS 里符合的个数 */
+const countSocks = (pred: (s: Socks) => boolean) => list.value.filter(pred).length;
+const opt = (label: string, n: number) => t('filter.option', { label, n });
+const healthOptions = computed<SelectOption<SocksQuery['health']>[]>(() => [
+  { value: '', label: t('filter.allHealth') },
+  ...HEALTH_FILTERS.map((h) => ({ value: h, label: opt(t(`filter.socksHealth.${h}`), countSocks((s) => socksHealth(s) === h)) })),
+]);
+const useOptions = computed<SelectOption<SocksQuery['use']>[]>(() => [
+  { value: '', label: t('filter.allUse') },
+  ...USE_FILTERS.map((u) => ({ value: u, label: opt(t(`filter.socksUse.${u}`), countSocks((s) => (u === 'used') === s.seen_by > 0)) })),
+]);
+const dueOptions = computed<SelectOption<SocksQuery['due']>[]>(() => [
+  { value: '', label: t('filter.allDue') },
+  ...DUE_FILTERS.map((d) => ({ value: d, label: opt(t(`filter.due.${d}`), countSocks((s) => matchDue(s.expire_at, d))) })),
+]);
+/** 地区:各 SOCKS 测出来的出口地区,个数多的在前;选了但现在没有的也留着,能取消 */
+const regionOptions = computed<SelectOption<string>[]>(() => {
+  const n = new Map<string, number>();
+  for (const s of list.value) n.set(socksRegion(s), (n.get(socksRegion(s)) ?? 0) + 1);
+  for (const code of query.value.regions) if (!n.has(code)) n.set(code, 0);
+  return [...n]
+    .sort((a, b) => b[1] - a[1] || regionName(a[0]).localeCompare(regionName(b[0])))
+    .map(([code, k]) => ({ value: code, label: opt(code ? regionName(code) : t('filter.unknownRegion'), k) }));
+});
+const regionLabel = computed(() => {
+  const picked = query.value.regions;
+  if (!picked.length) return t('filter.allRegions');
+  if (picked.length > 1) return t('filter.regionsPicked', { n: picked.length });
+  return picked[0] ? regionName(picked[0]) : t('filter.unknownRegion');
+});
+
+const rooms = computed(() => socksRooms(customers.value, shown.value));
 /** 点房里的人:到客户页弹出他 */
 const openCustomer = (id: number) => (location.hash = `#customers/${id}`);
 if (view.value === 'rooms') void loadRoomData();
@@ -99,7 +142,7 @@ function toggleGlobe() {
   if (showGlobe.value) void locate();
 }
 const globePoints = computed<GlobePoint[]>(() =>
-  list.value
+  shown.value
     .filter((s) => s.geo_lat != null && s.geo_lng != null)
     .map((s) => ({
       id: s.id,
@@ -113,7 +156,7 @@ const globePoints = computed<GlobePoint[]>(() =>
       meta: [s.check?.ip, s.check ? (s.check.ok ? `${s.check.ms} ms` : t('globe.socksDown')) : '', s.seen_by ? t('globe.customers', { n: s.customers }) : ''].filter(Boolean).join(' · '),
     })),
 );
-const unlocated = computed(() => list.value.filter((s) => s.geo_lat == null).map((s) => ({ id: s.id, name: s.name, reason: s.geo_error })));
+const unlocated = computed(() => shown.value.filter((s) => s.geo_lat == null).map((s) => ({ id: s.id, name: s.name, reason: s.geo_error })));
 const focused = ref<number | null>(null);
 let focusTimer: number | undefined;
 function focusRow(id: number) {
@@ -232,8 +275,8 @@ async function remove(s: Socks) {
       <p v-if="list.length" class="ph-sum">
         <span>{{ t('cost.total', { total: fmtCost(summary.total) }) }}</span>
         <span v-if="summary.unset">{{ t('cost.unset', { n: summary.unset }) }}</span>
-        <span v-if="summary.soon" class="text-warn">{{ t('cost.soon', { n: summary.soon }) }}</span>
-        <span v-if="summary.overdue" class="text-err">{{ t('cost.overdue', { n: summary.overdue }) }}</span>
+        <button v-if="summary.soon" type="button" class="link sum text-warn" :aria-pressed="query.due === 'soon'" @click="query.due = query.due === 'soon' ? '' : 'soon'">{{ t('cost.soon', { n: summary.soon }) }}</button>
+        <button v-if="summary.overdue" type="button" class="link sum text-err" :aria-pressed="query.due === 'overdue'" @click="query.due = query.due === 'overdue' ? '' : 'overdue'">{{ t('cost.overdue', { n: summary.overdue }) }}</button>
       </p>
       <details class="about">
         <summary>{{ t('common.about') }}</summary>
@@ -251,9 +294,36 @@ async function remove(s: Socks) {
     </div>
   </header>
 
+  <div v-if="list.length" class="asset-filters" role="group" :aria-label="t('filter.group')">
+    <label class="search">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+      <input v-model="query.q" type="search" :placeholder="t('filter.socksSearchPlaceholder')" :aria-label="t('filter.socksSearch')" />
+    </label>
+    <Select v-model="query.health" :options="healthOptions" :aria-label="t('filter.filterHealth')" :class="{ set: query.health }" />
+    <Select v-model="query.use" :options="useOptions" :aria-label="t('filter.filterUse')" :class="{ set: query.use }" />
+    <Select v-model="query.due" :options="dueOptions" :aria-label="t('filter.filterDue')" :class="{ set: query.due }" />
+    <MultiSelect
+      v-if="regionOptions.length > 1 || query.regions.length"
+      v-model="query.regions"
+      :options="regionOptions"
+      :label="regionLabel"
+      :all-label="t('filter.allRegions')"
+      :aria-label="t('filter.filterRegion')"
+      :title="t('filter.filterRegion')"
+      searchable
+      :search-placeholder="t('filter.searchRegion')"
+      :class="{ set: query.regions.length }"
+    />
+    <span v-if="filtering" class="filter-sum">
+      <span class="muted small">{{ t('filter.shown', { n: shown.length, total: list.length }) }}</span>
+      <button type="button" class="link small" @click="clearFilters">{{ t('filter.clear') }}</button>
+    </span>
+  </div>
+
   <GlobeBlock v-if="showGlobe && list.length" :points="globePoints" :unlocated="unlocated" :locating="locating" summary-key="globe.summarySocks" source-key="globe.sourceSocks" label-key="globe.ariaSocks" @pick="focusRow" />
 
-  <template v-if="view === 'rooms' && list.length">
+  <div v-if="list.length && !shown.length" class="empty sheet">{{ t('filter.noMatch') }}</div>
+  <template v-else-if="view === 'rooms' && list.length">
     <p class="muted small rooms-hint">{{ t('rooms.hintSocks') }}</p>
     <RoomList :rooms="rooms" :warn-pct="warnPct" @open="openCustomer" />
   </template>
@@ -273,7 +343,7 @@ async function remove(s: Socks) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="s in list" :id="`socks-${s.id}`" :key="s.id" :class="{ focused: focused === s.id }">
+          <tr v-for="s in shown" :id="`socks-${s.id}`" :key="s.id" :class="{ focused: focused === s.id }">
             <td class="name" :title="`${s.host}:${s.port}`">{{ s.name }}</td>
             <td class="small">
               <template v-if="checking.has(s.id)"><span class="muted">{{ t('socks.testing') }}</span></template>
