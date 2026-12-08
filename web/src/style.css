@@ -581,3 +581,81 @@ tbody tr.clickable:hover {
     animation: none !important;
   }
 }
+
+/* ---------- 面板页 / SOCKS 页的筛选栏:搜索框 + 一排下拉,平时灰字,选了条件的变浅青底 ---------- */
+.asset-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 10px;
+}
+.asset-filters .search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 240px;
+  max-width: 360px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink-faint);
+}
+.asset-filters .search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.asset-filters .search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  padding: 5px 0;
+  background: none;
+  outline: none;
+}
+.asset-filters button.select {
+  max-width: 260px;
+  padding: 5px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-soft);
+}
+.asset-filters button.select:hover:not(:disabled) {
+  border-color: var(--rule);
+  background: var(--sheet);
+}
+.asset-filters button.select.set {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.asset-filters .filter-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .asset-filters .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+/* 页头概况里能点的数(客户页 / 面板页 / SOCKS 页):点了筛出这些,再点一次取消 */
+.ph-sum .sum {
+  font-weight: 400;
+}
+.ph-sum .sum.text-err {
+  color: var(--fault);
+}
+.ph-sum .sum.text-warn {
+  color: var(--caution);
+}
+.ph-sum .sum:hover:not(:disabled),
+.ph-sum .sum[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

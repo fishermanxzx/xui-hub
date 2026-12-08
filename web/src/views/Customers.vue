@@ -2218,20 +2218,6 @@ function exitText(l: Line): string {
 .turn-on {
   color: var(--accent-strong);
 }
-.ph-sum .sum {
-  font-weight: 400;
-}
-.ph-sum .sum.text-err {
-  color: var(--fault);
-}
-.ph-sum .sum.text-warn {
-  color: var(--caution);
-}
-.ph-sum .sum:hover:not(:disabled),
-.ph-sum .sum[aria-pressed='true'] {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .l-ops {
   display: flex;
   align-items: center;
