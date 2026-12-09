@@ -13,7 +13,7 @@ const clickText = (text, nth = 0) => page.evaluate((text, nth) => {
 // 收在「⋯」菜单里的操作:挨个打开 rows 里的菜单,点第一个以 label 开头的项
 const pickMenu = (label, rows) => page.evaluate(async (label, rows) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  for (const b of document.querySelectorAll(`${rows} button.more`)) {
+  for (const b of document.querySelectorAll(`${rows} button.action-more`)) {
     b.click();
     await wait(150);
     const item = [...document.querySelectorAll('.action-menu .item')].find((i) => i.textContent.trim().startsWith(label));

@@ -138,7 +138,7 @@ onBeforeUnmount(() => listen(false));
   <button
     ref="trigger"
     type="button"
-    class="more"
+    class="action-more"
     :class="{ open }"
     aria-haspopup="menu"
     :aria-expanded="open"
@@ -174,8 +174,8 @@ onBeforeUnmount(() => listen(false));
 </template>
 
 <style>
-/* 不加 scoped:菜单挂在 body 上 */
-button.more {
+/* 不加 scoped:菜单挂在 body 上。按钮的类名别用 more 这种常见词:全局样式会套到别处同名的按钮上 */
+button.action-more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -188,8 +188,8 @@ button.more {
   fill: currentColor;
   flex: none;
 }
-button.more:hover:not(:disabled),
-button.more.open {
+button.action-more:hover:not(:disabled),
+button.action-more.open {
   background: var(--hover);
   border-color: var(--rule);
   color: var(--ink);
