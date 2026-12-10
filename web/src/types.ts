@@ -382,6 +382,8 @@ export interface SubGroup {
   type: SubGroupType;
   /** 线路 id */
   lines: number[];
+  /** 专用:组里的线路不放进节点选择、自动选择等其它分组 */
+  exclusive?: boolean;
 }
 
 export type SubTarget = { kind: 'line'; line_id: number } | { kind: 'group'; name: string } | { kind: 'proxy' } | { kind: 'direct' } | { kind: 'reject' };

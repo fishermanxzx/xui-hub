@@ -1,7 +1,8 @@
 // 客户的分流规则:给某位客户的订阅单独加几条「这些网站 → 走哪」和自建分组,客户更新订阅就生效,不用自己在客户端里配。
 // - 条件:域名(连同子域名)、full:完整域名、keyword:关键词、IP / 网段;
 // - 去向:他的某条线路、自建分组、代理(模板的主分组)、直连、拦截;
-// - 分组:名字 + 类型(手动选 / 自动测速 / 故障转移)+ 他的几条线路。
+// - 分组:名字 + 类型(手动选 / 自动测速 / 故障转移)+ 他的几条线路;可以设成「专用」:组里的线路不再放进模板的分组
+//   (节点选择、自动选择、各地区分组),只在这个分组里用。
 // 只进 Clash 和 sing-box 的订阅,排在模板规则前面。线路这次没出节点(停了、删了、面板取不到)时,指向它的规则这次不出,
 // 流量照模板原来的规则走。
 // 不收 geosite: 这类分类写法:分类库是客户端自带的,各家新旧不一,配置里出现库里没有的分类整份订阅都加载不了。
@@ -19,6 +20,8 @@ export interface SubGroup {
   type: SubGroupType;
   /** 线路 id(这位客户的) */
   lines: number[];
+  /** 专用:组里的线路只在自建分组里用,不放进模板的分组(节点选择、自动选择等)。不设就是 false */
+  exclusive?: boolean;
 }
 
 export type SubTarget = { kind: 'line'; line_id: number } | { kind: 'group'; name: string } | { kind: 'proxy' } | { kind: 'direct' } | { kind: 'reject' };
@@ -162,7 +165,8 @@ export function validSubRules(raw: unknown, lineIds: ReadonlySet<number>): SubRu
     const type = String(g?.type ?? 'select') as SubGroupType;
     if (!GROUP_TYPES.has(type)) throw new InputError(`分组「${name}」的类型只能是 select(手动选)、url-test(自动测速)、fallback(故障转移)`);
     if (!Array.isArray(g?.lines) || !g.lines.length) throw new InputError(`分组「${name}」至少要选一条线路`);
-    return { name, type, lines: [...new Set<number>(g.lines.map((x: unknown) => lineId(x, lineIds, `分组「${name}」`)))] };
+    if (g.exclusive != null && typeof g.exclusive !== 'boolean') throw new InputError(`分组「${name}」的 exclusive 只能是 true 或 false`);
+    return { name, type, lines: [...new Set<number>(g.lines.map((x: unknown) => lineId(x, lineIds, `分组「${name}」`)))], ...(g.exclusive ? { exclusive: true } : {}) };
   });
 
   const rules = rawRules.map((r: any, i): SubRule => {
@@ -218,6 +222,8 @@ export interface ResolvedRule {
 export interface ResolvedSubRules {
   groups: ResolvedGroup[];
   rules: ResolvedRule[];
+  /** 专用分组里的节点名:不放进模板的分组。没有就不带 */
+  hidden?: string[];
 }
 
 /**
@@ -231,9 +237,11 @@ export function resolveSubRules(cfg: SubRules, ctx: { nodesOfLine: (lineId: numb
   const taken = new Set(ctx.taken);
   const finalName = new Map<string, string>();
   const groups: ResolvedGroup[] = [];
+  const hidden = new Set<string>();
   for (const g of cfg.groups) {
     const members = [...new Set(g.lines.flatMap((id) => ctx.nodesOfLine(id)))];
     if (!members.length) continue;
+    if (g.exclusive) for (const m of members) hidden.add(m);
     let name = g.name;
     for (let i = 2; taken.has(name); i++) name = `${g.name} ${i}`;
     taken.add(name);
@@ -258,7 +266,22 @@ export function resolveSubRules(cfg: SubRules, ctx: { nodesOfLine: (lineId: numb
     }
     rules.push(out);
   }
-  return { groups, rules };
+  return { groups, rules, ...(hidden.size ? { hidden: [...hidden] } : {}) };
+}
+
+/**
+ * 专用分组的节点从别的分组里拿掉后,各分组还剩哪些成员。
+ * - 订阅里的节点全是专用的(拿掉就没有普通节点了):不拿,返回 null,订阅和没设专用时一样;
+ * - 某个分组拿完空了(比如只匹配到这几个节点的地区分组):放一个 DIRECT,和 subconverter 对空分组的做法一样。
+ */
+export function withoutHidden(members: string[][], hidden: readonly string[] | undefined, allNodes: readonly string[]): string[][] | null {
+  if (!hidden?.length) return null;
+  const drop = new Set(hidden);
+  if (!allNodes.some((n) => !drop.has(n))) return null;
+  return members.map((list) => {
+    const left = list.filter((m) => !drop.has(m));
+    return left.length ? left : [DIRECT];
+  });
 }
 
 /** 顶层的 `键:` 一行在哪(没有返回 -1) */
@@ -292,6 +315,7 @@ function clashRuleLines(r: ResolvedRule, indent: string): string[] {
 /**
  * 给 subconverter 生成的 Clash 配置套上分流规则:自建分组接在 proxy-groups 最后,规则插在 rules 最前(先于模板的规则)。
  * 只在原文里插行,节点、模板的分组和规则一字不动。keysOfLine:线路 id → 它各个节点的 nodeKey。
+ * 有专用分组时例外:模板的分组要拿掉那几个节点,proxy-groups 这一段按解析出来的重写一遍(内容不变,只是少了那几个成员)。
  * 配置的样子认不出来(没有这三段、顺序不对、解析不了)就原样返回,订阅照常能用
  */
 export function applyClashSubRules(yamlText: string, cfg: SubRules, keysOfLine: ReadonlyMap<number, string[]>): string {
@@ -321,7 +345,11 @@ export function applyClashSubRules(yamlText: string, cfg: SubRules, keysOfLine: 
   const ruleText = resolved.rules.flatMap((r) => clashRuleLines(r, itemIndent(yamlText.slice(rAt)))).join('\n');
   if (!groupText && !ruleText) return yamlText;
   const rulesLineEnd = yamlText.indexOf('\n', rAt);
-  const head = yamlText.slice(0, rAt);
+  // 专用分组:模板分组里的成员都是 proxies 数组(subconverter 已经把筛选展开了),认不出的分组不动
+  const listed = groups.map((g) => (Array.isArray(g?.proxies) ? g.proxies.map(String) : []));
+  const kept = withoutHidden(listed, resolved.hidden, [...nameByKey.values()]);
+  const templateGroups = kept ? YAML.stringify({ 'proxy-groups': groups.map((g, i) => (Array.isArray(g?.proxies) ? { ...g, proxies: kept[i] } : g)) }, { lineWidth: 0 }) : null;
+  const head = templateGroups ? yamlText.slice(0, gAt) + templateGroups : yamlText.slice(0, rAt);
   const rulesLine = rulesLineEnd < 0 ? yamlText.slice(rAt) : yamlText.slice(rAt, rulesLineEnd);
   const rest = rulesLineEnd < 0 ? '' : yamlText.slice(rulesLineEnd + 1);
   return [head.replace(/\n*$/, ''), ...(groupText ? [groupText] : []), rulesLine, ...(ruleText ? [ruleText] : []), rest].join('\n');

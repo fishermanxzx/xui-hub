@@ -22,6 +22,7 @@ interface GroupRow {
   name: string;
   type: SubGroupType;
   lines: number[];
+  exclusive: boolean;
 }
 interface RuleRow {
   match: string;
@@ -30,7 +31,7 @@ interface RuleRow {
 }
 
 let nextKey = 1;
-const groups = ref<GroupRow[]>(props.customer.sub_rules.groups.map((g) => ({ key: nextKey++, name: g.name, type: g.type, lines: [...g.lines] })));
+const groups = ref<GroupRow[]>(props.customer.sub_rules.groups.map((g) => ({ key: nextKey++, name: g.name, type: g.type, lines: [...g.lines], exclusive: !!g.exclusive })));
 const rules = ref<RuleRow[]>(
   props.customer.sub_rules.rules.map((r) => ({
     match: r.match.join('\n'),
@@ -73,7 +74,7 @@ const targets = computed<SelectOption<string>[]>(() => {
 });
 
 function addGroup() {
-  groups.value.push({ key: nextKey++, name: '', type: 'select', lines: [] });
+  groups.value.push({ key: nextKey++, name: '', type: 'select', lines: [], exclusive: false });
 }
 function removeGroup(i: number) {
   const [g] = groups.value.splice(i, 1);
@@ -116,7 +117,7 @@ async function save() {
   saving.value = true;
   try {
     const body = {
-      groups: groups.value.map((g) => ({ name: g.name.trim(), type: g.type, lines: g.lines })),
+      groups: groups.value.map((g) => ({ name: g.name.trim(), type: g.type, lines: g.lines, ...(g.exclusive ? { exclusive: true } : {}) })),
       rules: rules.value.map((r) => ({ match: items(r.match), to: toTarget(r.to) })),
     };
     await api.updateCustomer(props.customer.id, { sub_rules: body.groups.length || body.rules.length ? body : null });
@@ -147,6 +148,7 @@ async function save() {
           <MultiSelect v-model="g.lines" :options="lineOptions" :label="pickedLines(g)" :all-label="t('subRules.clearLines')" :aria-label="t('subRules.groupLines')" />
         </label>
         <button type="button" class="link danger del" @click="removeGroup(i)">{{ t('common.delete') }}</button>
+        <label class="row small check only"><input v-model="g.exclusive" type="checkbox" />{{ t('subRules.groupExclusive') }}</label>
       </div>
       <p v-if="!customer.lines.length" class="muted small">{{ t('subRules.noLines') }}</p>
       <button v-else-if="groups.length < MAX_GROUPS" type="button" class="link add" @click="addGroup">{{ t('subRules.addGroup') }}</button>
@@ -232,6 +234,9 @@ h3 {
 }
 .del {
   padding-bottom: 6px;
+}
+.only {
+  grid-column: 1 / -1;
 }
 .rule-head {
   display: flex;
