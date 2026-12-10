@@ -11,7 +11,7 @@ import type { LineRule } from '../lines/rules';
 import { setUpstreams, upstreamsByCustomer, validUpstreamMode, type UpstreamMode, type UpstreamView } from '../subscription/upstream';
 
 export type LineKind = 'direct' | 'relay';
-export type CustomerState = 'active' | 'expired' | 'over_quota';
+export type CustomerState = 'active' | 'paused' | 'expired' | 'over_quota';
 
 export interface Line {
   id: number;
@@ -80,6 +80,8 @@ export interface Customer {
   limit_devices: number;
   /** 月费(每月收多少),null = 没填;只用来记账 */
   monthly_fee: number | null;
+  /** 暂停的时间(毫秒),0 = 没暂停。暂停期间线路停用、订阅不出节点;到期日和按月重置照常走 */
+  paused_at: number;
   /** 结转的实际流量(删掉的线路、面板上被清零前的计数、手动调整),清零时一起清;可以是负数(手动减过) */
   carried_up: number;
   carried_down: number;
@@ -130,6 +132,8 @@ export interface CustomerInput {
   limit_devices?: unknown;
   /** 月费:空 = 不填 */
   monthly_fee?: unknown;
+  /** 暂停:true = 暂停(已经暂停着的不动),false = 恢复 */
+  paused?: unknown;
   /** 自定义订阅链接:整组替换,地址数组或按行分隔的字符串 */
   sub_links?: unknown;
   /** 外部订阅:整组替换,数组(每项是地址或 { url, node_name })或按行分隔的地址 */
@@ -138,8 +142,9 @@ export interface CustomerInput {
   upstream_userinfo?: unknown;
 }
 
-/** 客户状态:到期 > 超额 > 正常 */
-export function customerState(c: { quota_bytes: number; expire_at: number }, used: number, now = Date.now()): CustomerState {
+/** 客户状态:暂停 > 到期 > 超额 > 正常 */
+export function customerState(c: { quota_bytes: number; expire_at: number; paused_at?: number }, used: number, now = Date.now()): CustomerState {
+  if (c.paused_at) return 'paused';
   if (c.expire_at > 0 && c.expire_at <= now) return 'expired';
   if (c.quota_bytes > 0 && used >= c.quota_bytes) return 'over_quota';
   return 'active';
@@ -150,6 +155,11 @@ function nonNegativeInt(value: unknown, label: string): number {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0) throw new InputError(`${label}必须是大于等于 0 的整数`);
   return n;
+}
+
+function validPaused(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new InputError('paused 只能是 true(暂停)或 false(恢复)');
+  return value;
 }
 
 function validResetDay(value: unknown): number {
@@ -275,6 +285,7 @@ function withLines(db: DB, rows: any[], now = Date.now()): CustomerView[] {
       upstream_userinfo: !!c.upstream_userinfo,
       sub_rules: parseSubRules(c.sub_rules),
       monthly_fee: c.monthly_fee ?? null,
+      paused_at: c.paused_at ?? 0,
       carried_up: c.carried_up ?? 0,
       carried_down: c.carried_down ?? 0,
       carried_used_up: c.carried_used_up ?? 0,
@@ -341,7 +352,7 @@ export function updateCustomer(db: DB, id: number, input: CustomerInput, now = D
   if (!cur) throw new InputError('客户不存在');
   const resetDay = input.reset_day === undefined ? cur.reset_day : validResetDay(input.reset_day);
   const expireAt = input.expire_at === undefined ? cur.expire_at : nonNegativeInt(input.expire_at, '到期时间');
-  const update = db.prepare('UPDATE customers SET name = ?, remark = ?, quota_bytes = ?, expire_at = ?, reset_day = ?, last_reset_at = ?, sub_template = ?, sub_rules = ?, limit_devices = ?, monthly_fee = ?, upstream_mode = ?, upstream_userinfo = ?, updated_at = ? WHERE id = ?');
+  const update = db.prepare('UPDATE customers SET name = ?, remark = ?, quota_bytes = ?, expire_at = ?, reset_day = ?, last_reset_at = ?, sub_template = ?, sub_rules = ?, limit_devices = ?, monthly_fee = ?, paused_at = ?, upstream_mode = ?, upstream_userinfo = ?, updated_at = ? WHERE id = ?');
   const values = [
     input.name === undefined ? cur.name : validName(input.name),
     input.remark === undefined ? cur.remark : String(input.remark ?? '').trim(),
@@ -354,6 +365,7 @@ export function updateCustomer(db: DB, id: number, input: CustomerInput, now = D
     input.sub_rules === undefined ? cur.sub_rules : storeSubRules(validSubRules(input.sub_rules, subRuleLines(db, id, cur.sub_rules))),
     input.limit_devices === undefined ? cur.limit_devices : validLimitDevices(input.limit_devices),
     input.monthly_fee === undefined ? cur.monthly_fee : validCost(input.monthly_fee, '月费'),
+    input.paused === undefined ? cur.paused_at : validPaused(input.paused) ? cur.paused_at || now : 0,
     input.upstream_mode === undefined ? cur.upstream_mode : validUpstreamMode(input.upstream_mode),
     input.upstream_userinfo === undefined ? cur.upstream_userinfo : input.upstream_userinfo === true ? 1 : 0,
     now,

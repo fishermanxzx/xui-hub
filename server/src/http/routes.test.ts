@@ -210,6 +210,15 @@ test('客户全流程:建客户、开线路、取链接、超额停用、清零�
     assert.deepEqual([reset.state, reset.used, reset.failed, reset.ops.map((o: any) => [o.action, o.ok])], ['active', 0, [], [['enable', true]]]);
     assert.deepEqual([data.hk.clients[0].enable, data.hk.clients[0].traffic], [true, { up: 0, down: 0 }]);
 
+    // 暂停:马上停,停着的线路启用不了;恢复:马上启用回来
+    let paused = (await call('PATCH', `/customers/${c.id}`, { paused: true })).body;
+    assert.deepEqual([paused.state, paused.paused_at > 0, paused.ops.map((o: any) => [o.action, o.ok]), data.hk.clients[0].enable], ['paused', true, [['disable', true]], false]);
+    const stopped = await call('POST', `/customers/${c.id}/lines/${lid}/enable`);
+    assert.deepEqual([stopped.status, /暂停着/.test(stopped.body.error)], [400, true]);
+    assert.equal((await call('PATCH', `/customers/${c.id}`, { paused: 'yes' })).status, 400);
+    paused = (await call('PATCH', `/customers/${c.id}`, { paused: false })).body;
+    assert.deepEqual([paused.state, paused.paused_at, paused.ops.map((o: any) => [o.action, o.ok]), data.hk.clients[0].enable], ['active', 0, [['enable', true]], true]);
+
     // 改成已到期:马上停;面板报错时结果里带上
     data.hk.fail = { setClientsEnabled: '面板报错' };
     let patched = (await call('PATCH', `/customers/${c.id}`, { expire_at: 1 })).body;

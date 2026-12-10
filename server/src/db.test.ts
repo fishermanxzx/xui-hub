@@ -188,6 +188,16 @@ test('迁移 38:客户加上分流规则,老客户都是没配(空串)', () => {
   old.pragma(`user_version = ${last}`);
   old.prepare("INSERT INTO customers (id, name, sub_token, created_at, updated_at) VALUES (1, 'x', 'tok1', 0, 0)").run();
   old.exec(MIGRATIONS[last]);
-  assert.equal(MIGRATIONS.length, 38);
   assert.deepEqual(old.prepare('SELECT sub_rules FROM customers').get(), { sub_rules: '' });
+});
+
+test('迁移 39:客户加上暂停时间,老客户都是没暂停(0)', () => {
+  const old = new Database(':memory:');
+  const last = 38; // 迁移 39 在数组里是第 38 个
+  for (let i = 0; i < last; i++) old.exec(MIGRATIONS[i]);
+  old.pragma(`user_version = ${last}`);
+  old.prepare("INSERT INTO customers (id, name, sub_token, created_at, updated_at) VALUES (1, 'x', 'tok1', 0, 0)").run();
+  old.exec(MIGRATIONS[last]);
+  assert.equal(MIGRATIONS.length, 39);
+  assert.deepEqual(old.prepare('SELECT paused_at FROM customers').get(), { paused_at: 0 });
 });

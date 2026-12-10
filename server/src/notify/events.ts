@@ -38,7 +38,7 @@ const fmtDate = (ms: number) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const STATE: Record<string, string> = { expired: '已到期', over_quota: '已超额' };
+const STATE: Record<string, string> = { paused: '已暂停', expired: '已到期', over_quota: '已超额' };
 
 /** 一段时长的大概说法:不到 1 分钟 / 约 12 分钟 / 约 2 小时 5 分钟 / 约 3 天 4 小时 */
 export function aboutDuration(ms: number): string {
@@ -136,7 +136,7 @@ export function enforceEvents(ops: EnforceResult[], customers: CustomerView[], n
       const where = list.map((o) => `${o.panel} 上的 ${o.email}`).join('、');
       if (action === 'disable') {
         const why = c ? STATE[c.state] ?? '' : '';
-        const detail = c ? (c.state === 'expired' ? `到期日 ${fmtDate(c.expire_at)}` : `已用 ${gb(c.used)} / ${gb(c.quota_bytes)}`) : '';
+        const detail = !c || c.state === 'paused' ? '' : c.state === 'expired' ? `到期日 ${fmtDate(c.expire_at)}` : `已用 ${gb(c.used)} / ${gb(c.quota_bytes)}`;
         out.push({ event: 'customer_disabled', title: `客户「${name}」${why ? why + ',' : ''}已停用 ${list.length} 个客户端`, text: [detail, where].filter(Boolean).join('\n'), at: now });
       } else {
         out.push({ event: 'customer_enabled', title: `客户「${name}」恢复正常,已重新启用 ${list.length} 个客户端`, text: where, at: now });

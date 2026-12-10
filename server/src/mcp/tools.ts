@@ -87,6 +87,8 @@ function customerView(c: any, ctx: ToolContext) {
     name: c.name,
     remark: c.remark,
     state: c.state,
+    // 暂停的时间;没暂停就不带
+    paused_at: c.paused_at ? iso(c.paused_at) : undefined,
     quota_gb: c.quota_bytes ? +(c.quota_bytes / GB).toFixed(2) : null,
     // 已用 = 计费用量(各线路实际流量 × 线路的倍率,没单独设就是所在面板的),额度按它算;actual_used_gb 是实际流量(含删掉的线路结转过来的)
     used_gb: +(c.used / GB).toFixed(2),
@@ -147,7 +149,7 @@ function customerView(c: any, ctx: ToolContext) {
 /** quota_gb / expire_at(ISO 或 +N 天)换成接口要的字节和毫秒 */
 function customerInput(a: any): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  for (const k of ['name', 'remark', 'reset_day', 'limit_devices', 'monthly_fee', 'sub_template', 'sub_rules', 'sub_links', 'upstreams', 'upstream_mode', 'upstream_userinfo']) if (a[k] !== undefined) body[k] = a[k];
+  for (const k of ['name', 'remark', 'reset_day', 'limit_devices', 'monthly_fee', 'paused', 'sub_template', 'sub_rules', 'sub_links', 'upstreams', 'upstream_mode', 'upstream_userinfo']) if (a[k] !== undefined) body[k] = a[k];
   if (a.quota_gb !== undefined) body.quota_bytes = Math.round(Number(a.quota_gb) * GB);
   if (a.expire_at !== undefined) {
     if (a.expire_at === '' || a.expire_at === null) body.expire_at = 0;
@@ -249,7 +251,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_customers',
     title: '客户列表',
-    description: '列出全部客户:状态(active 正常 / expired 已到期 / over_quota 已超额)、已用(used_gb 是计费用量 = 各线路实际流量 × 线路的流量倍率(线路上的 ratio:单独设的,没设就是所在面板的),actual_used_gb 是实际流量)和总流量、到期时间、月费(monthly_fee,null = 没填)、订阅链接、线路。',
+    description: '列出全部客户:状态(active 正常 / paused 已暂停 / expired 已到期 / over_quota 已超额)、已用(used_gb 是计费用量 = 各线路实际流量 × 线路的流量倍率(线路上的 ratio:单独设的,没设就是所在面板的),actual_used_gb 是实际流量)和总流量、到期时间、月费(monthly_fee,null = 没填)、订阅链接、线路。',
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
     run: async (_a, ctx) => (await call(ctx, 'GET', '/customers')).map((c: any) => customerView(c, ctx)),
@@ -265,8 +267,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'update_customer',
     title: '修改客户',
-    description: '修改客户的名称、备注、额度、到期时间、清零日、设备数上限、订阅模板、自定义订阅链接或外部订阅,只传要改的。改了额度 / 到期会立刻停用或恢复他在面板上的客户端;新填的外部订阅会马上取一次,结果在 upstreams 里。',
-    inputSchema: obj({ customer_id: customerId, ...customerFields }, ['customer_id']),
+    description: '修改客户的名称、备注、额度、到期时间、清零日、设备数上限、订阅模板、自定义订阅链接或外部订阅,或者暂停 / 恢复他(paused),只传要改的。改了额度 / 到期、暂停 / 恢复会立刻停用或恢复他在面板上的客户端;新填的外部订阅会马上取一次,结果在 upstreams 里。',
+    inputSchema: obj({ customer_id: customerId, ...customerFields, paused: { type: 'boolean', description: 'true = 暂停:线路全部停用、订阅不出节点,到期日照常走;false = 恢复:暂停时停掉的线路重新启用(面板上手动停的不动)' } }, ['customer_id']),
     annotations: { destructiveHint: false, idempotentHint: true },
     run: async (a, ctx) => customerView(await call(ctx, 'PATCH', `/customers/${Number(a.customer_id)}`, customerInput(a)), ctx),
   },

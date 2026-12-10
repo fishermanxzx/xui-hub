@@ -6,6 +6,7 @@ import { getCustomer, getLine, lineByEmail, type CustomerView, type Line } from 
 import { getPayment, type Payment } from '../customers/payments';
 import type { DB } from '../db';
 import { getEntry, type LedgerEntry } from '../ledger/entries';
+import { aboutDuration } from '../notify/events';
 import { getPanel, type Panel } from '../panels/repo';
 import { getSettings, type Settings } from '../settings';
 import { getSocks, type SocksProxy } from '../socks/repo';
@@ -171,6 +172,7 @@ function customerDiff(a: CustomerView, b: CustomerView): string[] {
   else if (a.reset_day !== b.reset_day && !b.expire_at) out.push(`每月重置日 ${a.reset_day} 号 → ${b.reset_day} 号`);
   ch('设备数上限', a.limit_devices, b.limit_devices, (n) => (n ? String(n) : '不限'));
   ch('月费', a.monthly_fee, b.monthly_fee, money);
+  if (!a.paused_at !== !b.paused_at) out.push(b.paused_at ? '暂停(线路停用,订阅不出节点)' : `恢复(暂停了${aboutDuration(b.updated_at - a.paused_at)})`);
   if (a.sub_template !== b.sub_template) out.push('换了订阅模板');
   if (JSON.stringify(a.sub_rules) !== JSON.stringify(b.sub_rules)) {
     const n = b.sub_rules;

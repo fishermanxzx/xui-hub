@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { addLine, createCustomer, deleteLine, getCustomer, updateLineStats } from '../customers/repo';
+import { addLine, createCustomer, deleteLine, getCustomer, updateCustomer, updateLineStats } from '../customers/repo';
 import { addPanel, memoryDb } from '../testUtil';
 import { updatePanel } from '../panels/repo';
 import { importLinks, pageNodes, qrSvg, renderSubPage, trendHtml } from './subPage';
@@ -28,6 +28,10 @@ test('自助页:剩余流量、到期、线路、一键导入链接;HTML 转义;
   updateLineStats(db, l.id, { up: 100 * GB, down: 0, enable: false, last_online: 0 });
   const over = renderSubPage({ customer: getCustomer(db, cid)!, url }, now);
   assert.ok(over.includes('流量已用完') && over.includes('已停用') && over.includes('剩余 0 KB'));
+
+  updateCustomer(db, cid, { quota_bytes: 0, paused: true });
+  const held = renderSubPage({ customer: getCustomer(db, cid)!, url }, now);
+  assert.ok(held.includes('已暂停') && held.includes('服务已暂停,线路已停用。请联系你的服务提供方。') && !held.includes('流量已用完'));
 });
 
 test('导入链接覆盖主流客户端;二维码是 SVG', () => {

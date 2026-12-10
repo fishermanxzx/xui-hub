@@ -644,7 +644,7 @@ export function apiRouter(deps: RouteDeps): Router {
       return customerOf(c.id);
     }),
   );
-  // 改了额度 / 到期马上执行一次停用 / 恢复,不等下一轮同步
+  // 改了额度 / 到期、暂停 / 恢复(paused)马上执行一次停用 / 恢复,不等下一轮同步
   r.patch(
     '/customers/:id',
     wrap(async (req) => {
@@ -927,12 +927,13 @@ export function apiRouter(deps: RouteDeps): Router {
     }),
   );
   // 重新启用一条停着的线路(面板上被手动停的、或者本系统停了没恢复的):在面板上启用这个客户端,再读一遍面板核对。
-  // 客户超额 / 到期时不行(马上又会被停),要先续费或加额度;面板上已经没有这个客户端时报错
+  // 客户超额 / 到期 / 暂停时不行(马上又会被停),要先续费、加额度或恢复客户;面板上已经没有这个客户端时报错
   r.post(
     '/customers/:id/lines/:lid/enable',
     wrap(async (req) => {
       const line = lineOf(req);
       const c = plainCustomer(line.customer_id);
+      if (c.state === 'paused') throw new InputError(`「${c.name}」暂停着,启用了也会马上被停;先恢复客户,线路会自动启用`);
       if (c.state !== 'active') throw new InputError(`「${c.name}」${c.state === 'expired' ? '已到期' : '已超额'},启用了也会马上被停;先续费或加额度,线路会自动恢复`);
       const panel = getPanel(db, line.panel_id);
       if (!panel) throw new InputError('线路所在的面板已删除');

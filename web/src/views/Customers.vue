@@ -306,6 +306,21 @@ function onMonthlyReset() {
   if (form.value.monthlyReset && form.value.resetDay === '') form.value.resetDay = String(Math.min(new Date().getDate(), 28));
 }
 
+/** 暂停 / 恢复:暂停后线路马上停、订阅不出节点;恢复后这次停掉的线路重新启用(他要是已经到期 / 超额,线路还是停着) */
+async function setPaused(c: Customer, paused: boolean) {
+  if (paused && !confirm(t('customers.confirmPause', { name: c.name }))) return;
+  try {
+    const r = await api.updateCustomer(c.id, { paused });
+    const still = !paused && r.state !== 'active';
+    const head = paused ? t('customers.pauseDone', { name: c.name }) : still ? t('customers.resumeStill', { name: c.name, state: stateLabel(r.state) }) : t('customers.resumeDone', { name: c.name });
+    const note = opsNote(r.ops);
+    toast(note ? `${head}; ${note}` : head, still || r.ops.some((o) => !o.ok) ? 'err' : 'ok');
+    await load();
+  } catch (e) {
+    toastError(e);
+  }
+}
+
 async function resetUsage(c: Customer) {
   if (!confirm(t('customers.confirmReset', { name: c.name, n: c.lines.length }))) return;
   try {
@@ -1057,13 +1072,14 @@ function upstreamHost(url: string): string {
 // ---------- 列表的展示 ----------
 const usePct = (c: Customer) => (c.quota_bytes ? Math.min(100, (c.used / c.quota_bytes) * 100) : 0);
 const meterLevel = (c: Customer) => (!c.quota_bytes ? '' : c.used >= c.quota_bytes ? 'full' : usePct(c) >= warnPct.value ? 'warn' : '');
-/** 页头的一行概况:全部客户里超额、到期、快到期、有线路停着的各几位 */
+/** 页头的一行概况:全部客户里超额、到期、暂停、快到期、有线路停着的各几位 */
 const summary = computed(() => {
   const list = customers.value;
   return {
     online: list.filter(isOnline).length,
     over: list.filter((c) => c.state === 'over_quota').length,
     expired: list.filter((c) => c.state === 'expired').length,
+    paused: list.filter((c) => c.state === 'paused').length,
     soon: list.filter((c) => matchState(c, 'soon')).length,
     linesOff: list.filter((c) => matchState(c, 'lines_off')).length,
   };
@@ -1093,6 +1109,7 @@ const customerMenu = (c: Customer): MenuItem[] => [
   { label: t('customers.rulesAll'), run: () => (rulesAllFor.value = c), disabled: !c.lines.length },
   { label: t('customers.resetUsage'), run: () => resetUsage(c), disabled: !c.lines.length, divide: true },
   { label: t('customers.resetLink'), run: () => resetLink(c) },
+  { label: c.paused_at ? t('customers.resume') : t('customers.pause'), run: () => setPaused(c, !c.paused_at) },
   { label: t('customers.deleteCustomer'), run: () => remove(c), danger: true, divide: true },
 ];
 /** 线路的「⋯」菜单 */
@@ -1129,6 +1146,7 @@ function exitText(l: Line): string {
         <!-- 点一下就按这一项筛 -->
         <button v-if="summary.over" type="button" class="link sum text-err" :aria-pressed="query.state === 'over_quota'" @click="query.state = 'over_quota'">{{ t('customers.sumOver', { n: summary.over }) }}</button>
         <button v-if="summary.expired" type="button" class="link sum text-err" :aria-pressed="query.state === 'expired'" @click="query.state = 'expired'">{{ t('customers.sumExpired', { n: summary.expired }) }}</button>
+        <button v-if="summary.paused" type="button" class="link sum" :aria-pressed="query.state === 'paused'" @click="query.state = 'paused'">{{ t('customers.sumPaused', { n: summary.paused }) }}</button>
         <button v-if="summary.soon" type="button" class="link sum text-warn" :aria-pressed="query.state === 'soon'" @click="query.state = 'soon'">{{ t('customers.sumSoon', { n: summary.soon }) }}</button>
         <button v-if="summary.linesOff" type="button" class="link sum" :aria-pressed="query.state === 'lines_off'" @click="query.state = 'lines_off'">{{ t('customers.sumLinesOff', { n: summary.linesOff }) }}</button>
       </p>
@@ -1182,7 +1200,7 @@ function exitText(l: Line): string {
         <div class="who">
           <div class="who-top">
             <span class="name">{{ c.name }}</span>
-            <span v-if="c.state !== 'active'" class="badge" :class="c.state">{{ stateLabel(c.state) }}</span>
+            <span v-if="c.state !== 'active'" class="badge" :class="c.state" :title="c.state === 'paused' ? t('customers.pausedSince', { at: fmtDateTime(c.paused_at) }) : undefined">{{ stateLabel(c.state) }}</span>
           </div>
           <span v-if="c.remark" class="muted small remark" :title="c.remark">{{ c.remark }}</span>
           <span v-if="lastOnline(c)" class="muted small" :title="t('customers.lastOnlineHint')">{{ t('customers.lastOnline', { ago: fmtAgo(lastOnline(c)) }) }}</span>

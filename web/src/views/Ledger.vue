@@ -194,7 +194,7 @@ async function onAssetRenewed() {
       <span class="muted small">{{ t('ledger.monthlyFee') }}</span>
       <strong>{{ fmtCost(fees.income) }}</strong>
       <span class="muted small">
-        {{ t('ledger.feePayers', { n: fees.payers }) }}<template v-if="fees.unset"> · {{ t('ledger.feeUnset', { n: fees.unset }) }}</template><template v-if="fees.expired"> · {{ t('ledger.feeExpired', { n: fees.expired }) }}</template>
+        {{ t('ledger.feePayers', { n: fees.payers }) }}<template v-if="fees.unset"> · {{ t('ledger.feeUnset', { n: fees.unset }) }}</template><template v-if="fees.expired"> · {{ t('ledger.feeExpired', { n: fees.expired }) }}</template><template v-if="fees.paused"> · {{ t('ledger.feePaused', { n: fees.paused }) }}</template>
       </span>
     </div>
     <div class="tile sheet" :title="t('ledger.costHint')">

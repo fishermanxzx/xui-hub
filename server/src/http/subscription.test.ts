@@ -256,7 +256,7 @@ test('REALITY 的 support-x25519mlkem768:Clash Verge 补上,Shadowrocket 和 Sta
   }
 });
 
-test('内部回源需密钥且不计入"上次获取";到期 / 超额客户无节点、其他格式 403', async () => {
+test('内部回源需密钥且不计入"上次获取";到期 / 超额 / 暂停的客户无节点、其他格式 403', async () => {
   const { db, id, token } = setup();
   const { base, link, close } = await serve(db, fakeConverter([]));
   try {
@@ -268,6 +268,13 @@ test('内部回源需密钥且不计入"上次获取";到期 / 超额客户无�
     assert.equal(await (await get(link(token), V2RAYN_UA)).text(), '');
     assert.equal((await decode(await get(link(token), ROCKET_UA))).split('\n').length, 1); // 只剩 STATUS 行
     assert.equal((await get(link(token), CLASH_UA)).status, 403);
+
+    // 暂停:一样不出节点;恢复后照常
+    updateCustomer(db, id, { expire_at: 0, paused: true });
+    assert.equal(await (await get(link(token), V2RAYN_UA)).text(), '');
+    assert.equal((await get(link(token), CLASH_UA)).status, 403);
+    updateCustomer(db, id, { paused: false });
+    assert.equal(await decode(await get(link(token), V2RAYN_UA)), NODES);
   } finally {
     await close();
   }
