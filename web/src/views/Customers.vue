@@ -1356,7 +1356,6 @@ function exitText(l: Line): string {
       <label class="field">
         {{ t('customers.subLinks') }}
         <textarea v-model="form.subLinks" rows="2" spellcheck="false" :placeholder="t('customers.subLinksPlaceholder')" />
-        <span class="muted small">{{ t('customers.subLinksHint') }}</span>
       </label>
       <div class="upstream-field">
         {{ t('customers.upstreams') }}
@@ -1366,7 +1365,6 @@ function exitText(l: Line): string {
           <button type="button" class="link danger" @click="form.upstreams.splice(i, 1)">{{ t('common.delete') }}</button>
         </div>
         <button v-if="form.upstreams.length < 10" type="button" class="link add-upstream" @click="form.upstreams.push({ url: '', node_name: '' })">{{ t('customers.upstreamAdd') }}</button>
-        <span class="muted small">{{ t('customers.upstreamsHint') }}</span>
         <span v-if="form.upstreams.length" class="muted small">{{ t('customers.upstreamNodeNameHint', { name: '{name}', n: '{n}' }) }}</span>
       </div>
       <div v-if="form.upstreams.some((u) => u.url.trim())" class="field">
@@ -1376,7 +1374,6 @@ function exitText(l: Line): string {
         <label class="row small check"><input v-model="form.upstreamMode" type="radio" value="own" />{{ t('customers.upstreamModeOwn') }}</label>
         <label class="row small check" :class="{ muted: form.upstreamMode === 'own' }"><input v-model="form.upstreamUserinfo" type="checkbox" :disabled="form.upstreamMode === 'own'" />{{ t('customers.upstreamUserinfoLabel') }}</label>
       </div>
-      <p class="muted small hint">{{ t('customers.formHint') }}</p>
     </form>
     <template #footer>
       <span class="spacer" />
