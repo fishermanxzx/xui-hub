@@ -133,6 +133,11 @@ test('MCP 握手协议 + API 令牌:initialize、tools/list、建客户开线路
     assert.ok(logs.some((l) => l.summary.startsWith('给「小王」续费 1 个月') && l.summary.includes('收款 30')));
     assert.equal(toolJson(await call('update_customer', { customer_id: c.id, limit_devices: 2, expire_at: '' })).expire_at, null);
     assert.deepEqual(toolJson(await call('list_devices', { customer_id: c.id })), { devices: [], recent_fetches: [] });
+    // 分流规则:整组替换,配了才带出来;写错的报业务错误
+    const ruled = toolJson(await call('update_customer', { customer_id: c.id, sub_rules: { rules: [{ match: ['OpenAI.com'], to: { kind: 'proxy' } }] } }));
+    assert.deepEqual(ruled.sub_rules, { groups: [], rules: [{ match: ['openai.com'], to: { kind: 'proxy' } }] });
+    assert.equal((await call('update_customer', { customer_id: c.id, sub_rules: { rules: [{ match: ['geosite:openai'], to: { kind: 'proxy' } }] } })).body.result.isError, true);
+    assert.equal(toolJson(await call('update_customer', { customer_id: c.id, sub_rules: null })).sub_rules, undefined);
 
     // 业务上的失败放在结果里;不认识的工具 / 方法是协议错误
     const bad = await call('open_line', { customer_id: c.id, panel_id: 1, exit_socks_id: 99 });

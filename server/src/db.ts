@@ -455,6 +455,10 @@ export const MIGRATIONS: string[] = [
   -- 37:线路自己的流量倍率。NULL = 跟着所在面板的倍率;设了就按它算这条线路的计费用量(同一块面板上的其它线路不受影响)
   ALTER TABLE lines ADD COLUMN traffic_ratio REAL;
   `,
+  `
+  -- 38:客户的分流规则(JSON:{ groups, rules }),只进这位客户的 Clash / sing-box 订阅;空串 = 没配
+  ALTER TABLE customers ADD COLUMN sub_rules TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DB {

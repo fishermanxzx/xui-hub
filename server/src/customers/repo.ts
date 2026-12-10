@@ -5,6 +5,7 @@ import { nextId, type DB } from '../db';
 import { InputError, validCost } from '../panels/repo';
 import { customLinksByCustomer, setCustomLinks } from '../subscription/customLinks';
 import { validTemplate } from '../subscription/templates';
+import { linesInSubRules, parseSubRules, storeSubRules, validSubRules, type SubRules } from '../subscription/subRules';
 import type { RouteHop } from '../lines/routes';
 import type { LineRule } from '../lines/rules';
 import { setUpstreams, upstreamsByCustomer, validUpstreamMode, type UpstreamMode, type UpstreamView } from '../subscription/upstream';
@@ -73,6 +74,8 @@ export interface Customer {
   last_reset_at: number;
   /** Clash 订阅模板:'' = 默认,内置模板 id,或自定义 https 地址 */
   sub_template: string;
+  /** 分流规则:这位客户的订阅里单独加的分组和规则(Clash / sing-box),见 subscription/subRules.ts */
+  sub_rules: SubRules;
   /** 能拉订阅的设备数上限,0 = 不限 */
   limit_devices: number;
   /** 月费(每月收多少),null = 没填;只用来记账 */
@@ -122,6 +125,8 @@ export interface CustomerInput {
   expire_at?: unknown;
   reset_day?: unknown;
   sub_template?: unknown;
+  /** 分流规则:整组替换,{ groups, rules };null / 空 = 清掉 */
+  sub_rules?: unknown;
   limit_devices?: unknown;
   /** 月费:空 = 不填 */
   monthly_fee?: unknown;
@@ -268,6 +273,7 @@ function withLines(db: DB, rows: any[], now = Date.now()): CustomerView[] {
     return {
       ...rest,
       upstream_userinfo: !!c.upstream_userinfo,
+      sub_rules: parseSubRules(c.sub_rules),
       monthly_fee: c.monthly_fee ?? null,
       carried_up: c.carried_up ?? 0,
       carried_down: c.carried_down ?? 0,
@@ -301,10 +307,10 @@ const newSubToken = () => randomBytes(18).toString('base64url');
 
 export function createCustomer(db: DB, input: CustomerInput, now = Date.now()): number {
   return db.transaction(() => {
-    const values = [validName(input.name), String(input.remark ?? '').trim(), nonNegativeInt(input.quota_bytes, '额度'), nonNegativeInt(input.expire_at, '到期时间'), validResetDay(input.reset_day), now, validTemplate(input.sub_template), validLimitDevices(input.limit_devices), validCost(input.monthly_fee, '月费'), newSubToken(), validUpstreamMode(input.upstream_mode), input.upstream_userinfo === true ? 1 : 0, now, now];
+    const values = [validName(input.name), String(input.remark ?? '').trim(), nonNegativeInt(input.quota_bytes, '额度'), nonNegativeInt(input.expire_at, '到期时间'), validResetDay(input.reset_day), now, validTemplate(input.sub_template), storeSubRules(validSubRules(input.sub_rules, new Set())), validLimitDevices(input.limit_devices), validCost(input.monthly_fee, '月费'), newSubToken(), validUpstreamMode(input.upstream_mode), input.upstream_userinfo === true ? 1 : 0, now, now];
     // 先校验完再取 id,写错的不会白占一个号
     const id = nextId(db, 'customers');
-    db.prepare('INSERT INTO customers (id, name, remark, quota_bytes, expire_at, reset_day, last_reset_at, sub_template, limit_devices, monthly_fee, sub_token, upstream_mode, upstream_userinfo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, ...values);
+    db.prepare('INSERT INTO customers (id, name, remark, quota_bytes, expire_at, reset_day, last_reset_at, sub_template, sub_rules, limit_devices, monthly_fee, sub_token, upstream_mode, upstream_userinfo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, ...values);
     if (input.sub_links !== undefined) setCustomLinks(db, id, input.sub_links);
     if (input.upstreams !== undefined) setUpstreams(db, id, input.upstreams);
     return id;
@@ -324,12 +330,18 @@ export function touchSubFetch(db: DB, id: number, ua: string, now = Date.now()):
   db.prepare('UPDATE customers SET sub_fetched_at = ?, sub_fetched_ua = ? WHERE id = ?').run(now, ua.slice(0, 300), id);
 }
 
+/** 分流规则里能选的线路:这位客户现有的,加上原来配置里已经提到的(删掉的线路留在规则里不报错,那几条这次订阅不出) */
+function subRuleLines(db: DB, customerId: number, stored: unknown): Set<number> {
+  const mine = (db.prepare('SELECT id FROM lines WHERE customer_id = ?').all(customerId) as { id: number }[]).map((r) => r.id);
+  return new Set([...mine, ...linesInSubRules(parseSubRules(stored))]);
+}
+
 export function updateCustomer(db: DB, id: number, input: CustomerInput, now = Date.now()): void {
   const cur = db.prepare('SELECT * FROM customers WHERE id = ?').get(id) as any;
   if (!cur) throw new InputError('客户不存在');
   const resetDay = input.reset_day === undefined ? cur.reset_day : validResetDay(input.reset_day);
   const expireAt = input.expire_at === undefined ? cur.expire_at : nonNegativeInt(input.expire_at, '到期时间');
-  const update = db.prepare('UPDATE customers SET name = ?, remark = ?, quota_bytes = ?, expire_at = ?, reset_day = ?, last_reset_at = ?, sub_template = ?, limit_devices = ?, monthly_fee = ?, upstream_mode = ?, upstream_userinfo = ?, updated_at = ? WHERE id = ?');
+  const update = db.prepare('UPDATE customers SET name = ?, remark = ?, quota_bytes = ?, expire_at = ?, reset_day = ?, last_reset_at = ?, sub_template = ?, sub_rules = ?, limit_devices = ?, monthly_fee = ?, upstream_mode = ?, upstream_userinfo = ?, updated_at = ? WHERE id = ?');
   const values = [
     input.name === undefined ? cur.name : validName(input.name),
     input.remark === undefined ? cur.remark : String(input.remark ?? '').trim(),
@@ -339,6 +351,7 @@ export function updateCustomer(db: DB, id: number, input: CustomerInput, now = D
     // 刚开 / 改了重置日,或者到期日变了(重置日跟着到期日走):从现在起算,下一个重置日才清,不会改完马上把这期清掉
     resetDay !== cur.reset_day || (resetDay > 0 && expireAt !== cur.expire_at) ? now : cur.last_reset_at,
     input.sub_template === undefined ? cur.sub_template : validTemplate(input.sub_template),
+    input.sub_rules === undefined ? cur.sub_rules : storeSubRules(validSubRules(input.sub_rules, subRuleLines(db, id, cur.sub_rules))),
     input.limit_devices === undefined ? cur.limit_devices : validLimitDevices(input.limit_devices),
     input.monthly_fee === undefined ? cur.monthly_fee : validCost(input.monthly_fee, '月费'),
     input.upstream_mode === undefined ? cur.upstream_mode : validUpstreamMode(input.upstream_mode),

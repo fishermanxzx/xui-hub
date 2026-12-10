@@ -688,3 +688,55 @@ test('面板的节点名:线路没设节点名就用面板的,自己设了的不
     await close();
   }
 });
+
+test('分流规则:只进配了的客户的 Clash 和 sing-box 订阅;Clash 按节点地址认线路;base64、别的客户不受影响', async () => {
+  const { db, id, token, otherToken } = setup();
+  const [la, lb] = getCustomer(db, id)!.lines;
+  updateCustomer(db, id, {
+    sub_rules: {
+      groups: [{ name: 'AI', type: 'select', lines: [lb.id, la.id] }],
+      rules: [
+        { match: ['openai.com'], to: { kind: 'group', name: 'AI' } },
+        { match: ['b.example.com'], to: { kind: 'line', line_id: lb.id } },
+        { match: ['intra.example.com'], to: { kind: 'direct' } },
+      ],
+    },
+  });
+  // 假的 subconverter:回源取节点,像真的那样给节点名加前缀、生成分组和规则
+  const convert: Converter = async (_target, source) => {
+    const links = (await decode(await fetch(source))).split('\n').filter(Boolean);
+    const proxies = links.map((l) => {
+      const u = new URL(l);
+      return `  - {name: 🏳 ${decodeURIComponent(u.hash.slice(1))}, server: ${u.hostname}, port: ${u.port}, type: ${u.protocol === 'vless:' ? 'vless, uuid' : 'hysteria2, password'}: ${u.username}}`;
+    });
+    return { body: `mode: Rule\nproxies:\n${proxies.join('\n')}\nproxy-groups:\n  - name: 节点\n    type: select\n    proxies:\n      - DIRECT\nrules:\n  - MATCH,节点\n` };
+  };
+  const { link, close } = await serve(db, convert);
+  try {
+    const clash = await (await get(link(token), CLASH_UA)).text();
+    assert.match(clash, /proxies:\n {6}- DIRECT\n {2}- name: "AI"\n {4}type: select\n {4}proxies:\n {6}- "🏳 B"\n {6}- "🏳 A"\nrules:\n/);
+    assert.match(clash, /rules:\n {2}- "DOMAIN-SUFFIX,openai\.com,AI"\n {2}- "DOMAIN-SUFFIX,b\.example\.com,🏳 B"\n {2}- "DOMAIN-SUFFIX,intra\.example\.com,DIRECT"\n {2}- MATCH,节点\n/);
+
+    const sing = (await (await get(link(token), SING_UA)).json()) as any;
+    assert.deepEqual(sing.outbounds.find((o: any) => o.tag === 'AI').outbounds, ['B', 'A']);
+    assert.deepEqual(
+      sing.route.rules.filter((r: any) => r.domain_suffix),
+      [
+        { domain_suffix: ['openai.com'], action: 'route', outbound: 'AI' },
+        { domain_suffix: ['b.example.com'], action: 'route', outbound: 'B' },
+        { domain_suffix: ['intra.example.com'], action: 'route', outbound: 'DIRECT' },
+      ],
+    );
+
+    assert.equal(await decode(await get(link(token), V2RAYN_UA)), NODES);
+    const other = await (await get(link(otherToken), CLASH_UA)).text();
+    assert.doesNotMatch(other, /openai|AI/);
+    assert.ok(!(await (await get(link(otherToken), SING_UA)).text()).includes('openai'));
+
+    // 清掉以后和没配一样
+    updateCustomer(db, id, { sub_rules: null });
+    assert.doesNotMatch(await (await get(link(token), CLASH_UA)).text(), /openai|"AI"/);
+  } finally {
+    await close();
+  }
+});
