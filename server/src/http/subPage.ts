@@ -158,7 +158,7 @@ const fmtAgo = (ms: number, now: number) => {
   return `${Math.floor(m / 1440)} 天前`;
 };
 
-const STATE: Record<string, { label: string; cls: string }> = { active: { label: '正常', cls: 'ok' }, expired: { label: '已到期', cls: 'bad' }, over_quota: { label: '流量已用完', cls: 'bad' } };
+const STATE: Record<string, { label: string; cls: string }> = { active: { label: '正常', cls: 'ok' }, paused: { label: '已暂停', cls: 'bad' }, expired: { label: '已到期', cls: 'bad' }, over_quota: { label: '流量已用完', cls: 'bad' } };
 
 export function renderSubPage({ customer: c, url, devices = [], removed = false, upstream, daily }: SubPageData, now = Date.now()): string {
   const st = STATE[c.state] ?? STATE.active;
@@ -242,7 +242,7 @@ h2{font-size:15px;margin:0 0 4px}
   <div class="row"><span class="big">${quota ? `剩余 ${fmtBytes(left)}` : '流量不限'}</span><span class="muted">${quota ? `已用 ${fmtBytes(used)} / ${fmtBytes(quota)}` : `已用 ${fmtBytes(used)}`}</span></div>
   ${quota ? `<div class="bar"><i class="${pct >= 100 ? 'bad' : pct >= 90 ? 'warn' : ''}" style="width:${pct}%"></i></div>` : ''}
   <div class="row"><span class="muted">到期:${esc(expire)}</span>${!theirs && c.next_reset_at ? `<span class="muted">流量每月重置,下次 ${esc(fmtDate(c.next_reset_at))}</span>` : ''}</div>
-  ${c.state !== 'active' ? `<div class="notice">${c.state === 'expired' ? '套餐已到期,线路已停用。' : '流量已用完,线路已停用。'}请联系你的服务提供方。</div>` : ''}
+  ${c.state !== 'active' ? `<div class="notice">${c.state === 'paused' ? '服务已暂停,线路已停用。' : c.state === 'expired' ? '套餐已到期,线路已停用。' : '流量已用完,线路已停用。'}请联系你的服务提供方。</div>` : ''}
   ${theirs ? '' : trendHtml(daily)}
 </div>
 

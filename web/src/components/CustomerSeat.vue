@@ -516,6 +516,15 @@ const seatNo = (id: number) => String(id).padStart(3, '0');
   fill: #e0736b;
 }
 
+/* 暂停:屏幕灭着 */
+.seat.paused .screen {
+  fill: #1b1f1d;
+  filter: none;
+}
+.seat.paused .screen-text {
+  fill: #59605c;
+}
+
 /* 名牌:编号、在线、名字、流量、到期、月费 */
 .plate {
   display: flex;

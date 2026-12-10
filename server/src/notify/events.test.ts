@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addLine, createCustomer, listCustomers, updateLineStats } from '../customers/repo';
+import { addLine, createCustomer, listCustomers, updateCustomer, updateLineStats } from '../customers/repo';
 import { deletePanel, getPanel, recordCheck, updatePanel } from '../panels/repo';
 import { createSocks, deleteSocks, getSocksView, saveCheck, updateSocks } from '../socks/repo';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -151,6 +151,12 @@ test('停用 / 恢复按客户汇总;快到期和流量预警各只提醒一次,
   assert.equal(ev.length, 1);
   assert.equal(ev[0].title, '客户「zhu」已停用 2 个客户端');
   assert.match(ev[0].text, /已用 9\.5 GB \/ 10 GB/);
+
+  // 暂停的:标题写已暂停,不带用量 / 到期日
+  updateCustomer(db, cid, { paused: true });
+  const held = enforceEvents(ops, listCustomers(db), now);
+  assert.deepEqual([held[0].title, held[0].text], ['客户「zhu」已暂停,已停用 2 个客户端', 'a 上的 zhu、a 上的 zhu-2']);
+  updateCustomer(db, cid, { paused: false });
 
   // 重名的两位客户分开发,原因各是各的
   const expired = createCustomer(db, { name: '张三', expire_at: now - 1000 });

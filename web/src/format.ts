@@ -60,7 +60,7 @@ export function msToDateInput(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-export const stateLabel = (state: string): string => (state === 'active' || state === 'expired' || state === 'over_quota' ? t(`state.${state}`) : state);
+export const stateLabel = (state: string): string => (state === 'active' || state === 'paused' || state === 'expired' || state === 'over_quota' ? t(`state.${state}`) : state);
 
 export function fmtAgo(ms: number | null | undefined, empty = t('fmt.never')): string {
   if (!ms) return empty;
@@ -119,10 +119,10 @@ export function costSummary(items: { monthly_cost: number | null; expire_at: num
   };
 }
 
-/** 客户月费合计:已到期的不算(还没续费);再减去面板和 SOCKS 的月成本 = 结余。按分算,不出 0.1 + 0.2 那种小数 */
+/** 客户月费合计:已到期的不算(还没续费),暂停的也不算;再减去面板和 SOCKS 的月成本 = 结余。按分算,不出 0.1 + 0.2 那种小数 */
 export function feeSummary(customers: { monthly_fee: number | null; state: string }[], costs: { monthly_cost: number | null }[]) {
   const cents = (n: number | null) => Math.round((n ?? 0) * 100);
-  const paying = customers.filter((c) => c.state !== 'expired');
+  const paying = customers.filter((c) => c.state !== 'expired' && c.state !== 'paused');
   const income = paying.reduce((sum, c) => sum + cents(c.monthly_fee), 0);
   const cost = costs.reduce((sum, x) => sum + cents(x.monthly_cost), 0);
   return {
@@ -132,6 +132,7 @@ export function feeSummary(customers: { monthly_fee: number | null; state: strin
     payers: paying.filter((c) => c.monthly_fee != null).length,
     unset: paying.filter((c) => c.monthly_fee == null).length,
     expired: customers.filter((c) => c.state === 'expired' && c.monthly_fee != null).length,
+    paused: customers.filter((c) => c.state === 'paused' && c.monthly_fee != null).length,
     /** 面板 / SOCKS 有填月成本的才算结余 */
     hasCost: costs.some((x) => x.monthly_cost != null),
     cost: cost / 100,

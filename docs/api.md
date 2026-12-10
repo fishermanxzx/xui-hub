@@ -31,6 +31,7 @@ Authorization: Bearer xh_……
 | `next_reset_at` | 只读:下次按月重置的时间(毫秒),0 = 没开 |
 | `limit_devices` | 能拉订阅的设备数上限,0 = 不限 |
 | `monthly_fee` | 月费(每月收这位客户多少),`null` = 没填;只用来记账,不影响任何功能。写的时候传 `null` 或空字符串 = 清掉 |
+| `paused_at` | 暂停的时间(毫秒),`0` = 没暂停。暂停期间线路全部停用、订阅不出节点,到期日照常走。写的时候用 `paused`:`true` = 暂停,`false` = 恢复(暂停时停掉的线路重新启用,面板上手动停的不动) |
 | `sub_devices` | 已经拉过订阅的设备数 |
 | `sub_template` | Clash 订阅模板:空 = 默认,内置模板 id,或 https 模板地址 |
 | `sub_rules` | 分流规则:只加进这位客户的 Clash 系和 sing-box 订阅,排在模板规则前面,客户更新订阅就生效。`{ groups, rules }`,整组替换,`null` = 清空。`groups`(最多 10 个):`{ name, type, lines }`,`type` 是 `select` 手动选 / `url-test` 自动选最快的 / `fallback` 前面的不通才换,`lines` 是这位客户的线路 id。`rules`(最多 30 条,从上往下匹配):`{ match, to }`,`match` 是条件数组(每条最多 500 项,命中一项就算):域名(连同子域名,如 `openai.com`)、`full:完整域名`、`keyword:关键词`、IP 或网段,不收 `geosite:` 这类分类写法;`to` 是去向:`{ kind: "line", line_id }` 他的某条线路、`{ kind: "group", name }` 上面的分组、`{ kind: "proxy" }` 模板的主分组、`{ kind: "direct" }` 直连、`{ kind: "reject" }` 拦截。线路这次没出节点(停了、删了、面板取不到)时,指向它的规则和分组这次不出 |
@@ -38,7 +39,7 @@ Authorization: Bearer xh_……
 | `carried_up` / `carried_down` | 只读:结转的实际流量(字节):删掉的线路本期用掉的、面板上计数被清零或重建前的、手动调整的;清零时一起清。手动减过时可以是负数 |
 | `carried_used_up` / `carried_used_down` | 只读:结转的计费用量(字节):结转时按当时那条线路的流量倍率折好存下(手动调整的按 1),之后改倍率不重算它 |
 | `used_up` / `used_down` / `used` | 只读:本期计费用量(字节)= 各线路实际流量 × 线路的流量倍率(线路单独设了用线路的,没设用所在面板的,见面板的 `traffic_ratio`)之和 + 结转的计费用量。订阅里的 `subscription-userinfo`、自助页(含最近 30 天每天用量)、额度判断(超额停用)、用量提醒、账本都按它。1.21 以前倍率设在客户上(`traffic_ratio`),现在改到面板上,客户对象里不再有这个字段,写的时候传了也不认 |
-| `state` | `active` 正常 / `expired` 已到期 / `over_quota` 已超额 |
+| `state` | `active` 正常 / `paused` 已暂停 / `expired` 已到期 / `over_quota` 已超额(同时占几样时按 暂停 > 到期 > 超额) |
 | `sub_token` | 订阅链接是 `https://<后台地址>/sub/<sub_token>` |
 | `sub_url` | 配了 `SUB_BASE_URL` 时是完整的订阅链接,否则为 `null` |
 | `sub_links` | 自定义订阅链接:路径(可带参数)的数组,如 `/s/zhangsan`、`/getprofile?name=a&token=b`。访问 `https://<订阅地址>/<路径>` 和访问 `sub_url` 一样。路径不分大小写、忽略末尾的 `/`;链接里写了的参数请求里要有且相等,多带的参数不影响。新建 / 修改时传数组整组替换(也可以传完整网址,只取路径和参数),空数组 = 清空;每位客户最多 20 个,不能和别的客户重复,不能占用 `/api`、`/mcp`、`/assets` 等本程序自己用的路径。重置订阅链接不影响它们 |
@@ -52,7 +53,7 @@ Authorization: Bearer xh_……
 |---|---|---|
 | GET | `/customers` | 全部客户 |
 | POST | `/customers` | 新建。请求体:`name`(必填)、`remark`、`quota_bytes`、`expire_at`、`reset_day`、`limit_devices`、`monthly_fee`、`sub_template`、`sub_rules`、`sub_links`、`upstreams`、`upstream_mode`、`upstream_userinfo` |
-| PATCH | `/customers/:id` | 修改,只传要改的字段。改了额度 / 到期会立刻停用或恢复他的客户端 |
+| PATCH | `/customers/:id` | 修改,只传要改的字段。改了额度 / 到期会立刻停用或恢复他的客户端;`paused: true` 暂停、`paused: false` 恢复,也是马上执行 |
 | POST | `/customers/:id/renew` | 续费。请求体:`months`(1-120,按自然月加,日子不变;那个月没有这一天就取月底)或 `days`(1-3650),给一个;`amount`(可选,收了多少钱,负数 = 退款)、`paid_at`(可选,收款日期,毫秒,默认现在)、`note`(可选,备注,最多 200 字)、`reset_usage`(可选,`true` 时顺带把流量清零)。在现在的到期日上加,已到期或没设到期日的从现在起算。每次都记一条续费记录(没填 `amount` 的记成只续期),返回的客户里带 `payment` |
 | GET | `/customers/:id/payments` | 这位客户的续费 / 收款记录,新的在前 |
 | POST | `/customers/:id/payments` | 单独记一笔收款,不续期。请求体:`amount`(必填)、`paid_at`、`note` |

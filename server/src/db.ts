@@ -459,6 +459,10 @@ export const MIGRATIONS: string[] = [
   -- 38:客户的分流规则(JSON:{ groups, rules }),只进这位客户的 Clash / sing-box 订阅;空串 = 没配
   ALTER TABLE customers ADD COLUMN sub_rules TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- 39:暂停客户。paused_at = 暂停的时间(毫秒),0 = 没暂停;暂停期间线路停用、订阅不出节点,恢复后本系统停掉的线路自动启用
+  ALTER TABLE customers ADD COLUMN paused_at INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file: string): DB {

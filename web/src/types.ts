@@ -183,7 +183,7 @@ export interface SocksInput {
 export type ClientProtocol = 'vless' | 'hy2';
 
 export type LineKind = 'direct' | 'relay';
-export type CustomerState = 'active' | 'expired' | 'over_quota';
+export type CustomerState = 'active' | 'paused' | 'expired' | 'over_quota';
 
 /** 面板路由规则里线路的一个出口(见 server/src/lines/routes.ts) */
 export interface RouteHop {
@@ -310,6 +310,8 @@ export interface Customer {
   limit_devices: number;
   /** 月费,null = 没填;只用来记账 */
   monthly_fee: number | null;
+  /** 暂停的时间(毫秒),0 = 没暂停 */
+  paused_at: number;
   /** 结转的实际流量(删掉的线路、面板上清零前的计数、手动调整),清零时一起清;可以是负数 */
   carried_up: number;
   carried_down: number;
@@ -406,6 +408,8 @@ export interface CustomerInput {
   sub_rules?: SubRules | null;
   limit_devices?: number;
   monthly_fee?: number | null;
+  /** true = 暂停,false = 恢复 */
+  paused?: boolean;
   sub_links?: string[];
   upstreams?: { url: string; node_name?: string }[];
   upstream_mode?: UpstreamMode;

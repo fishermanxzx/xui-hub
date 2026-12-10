@@ -139,6 +139,12 @@ test('MCP 握手协议 + API 令牌:initialize、tools/list、建客户开线路
     assert.equal((await call('update_customer', { customer_id: c.id, sub_rules: { rules: [{ match: ['geosite:openai'], to: { kind: 'proxy' } }] } })).body.result.isError, true);
     assert.equal(toolJson(await call('update_customer', { customer_id: c.id, sub_rules: null })).sub_rules, undefined);
 
+    // 暂停 / 恢复:状态跟着变,暂停着才带 paused_at
+    const held = toolJson(await call('update_customer', { customer_id: c.id, paused: true }));
+    assert.deepEqual([held.state, typeof held.paused_at], ['paused', 'string']);
+    const resumed = toolJson(await call('update_customer', { customer_id: c.id, paused: false }));
+    assert.deepEqual([resumed.state, resumed.paused_at], ['active', undefined]);
+
     // 业务上的失败放在结果里;不认识的工具 / 方法是协议错误
     const bad = await call('open_line', { customer_id: c.id, panel_id: 1, exit_socks_id: 99 });
     assert.deepEqual([bad.body.result.isError, /SOCKS 不存在/.test(bad.body.result.content[0].text)], [true, true]);
