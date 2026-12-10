@@ -100,6 +100,8 @@ function customerView(c: any, ctx: ToolContext) {
     last_payment: c.last_payment ? { amount: c.last_payment.amount, paid_at: iso(c.last_payment.paid_at) } : null,
     devices: c.sub_devices,
     sub_template: c.sub_template || 'ACL4SSR_Online_Mini',
+    // 分流规则:只进这位客户的 Clash / sing-box 订阅;没配就不带
+    sub_rules: c.sub_rules?.rules?.length || c.sub_rules?.groups?.length ? c.sub_rules : undefined,
     sub_url: c.sub_url || `${ctx.baseUrl}/sub/${c.sub_token}`,
     // 自定义链接:和 sub_url 同一个地址前缀
     custom_sub_urls: (c.sub_links ?? []).map((l: string) => `${c.sub_url ? String(c.sub_url).replace(/\/sub\/[^/]*$/, '') : ctx.baseUrl}${l}`),
@@ -145,7 +147,7 @@ function customerView(c: any, ctx: ToolContext) {
 /** quota_gb / expire_at(ISO 或 +N 天)换成接口要的字节和毫秒 */
 function customerInput(a: any): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  for (const k of ['name', 'remark', 'reset_day', 'limit_devices', 'monthly_fee', 'sub_template', 'sub_links', 'upstreams', 'upstream_mode', 'upstream_userinfo']) if (a[k] !== undefined) body[k] = a[k];
+  for (const k of ['name', 'remark', 'reset_day', 'limit_devices', 'monthly_fee', 'sub_template', 'sub_rules', 'sub_links', 'upstreams', 'upstream_mode', 'upstream_userinfo']) if (a[k] !== undefined) body[k] = a[k];
   if (a.quota_gb !== undefined) body.quota_bytes = Math.round(Number(a.quota_gb) * GB);
   if (a.expire_at !== undefined) {
     if (a.expire_at === '' || a.expire_at === null) body.expire_at = 0;
@@ -169,6 +171,50 @@ const customerFields = {
   limit_devices: int('能拉订阅的设备数上限,0 = 不限', { minimum: 0, maximum: 100 }),
   monthly_fee: { type: ['number', 'null'], minimum: 0, maximum: 100_000_000, description: '月费(每月收这位客户多少钱),只用来记账;null = 清掉(不填)' },
   sub_template: str('Clash 订阅模板:内置模板 id(如 ACL4SSR_Online_Full)或 https 模板地址;空字符串 = 默认'),
+  sub_rules: {
+    type: ['object', 'null'],
+    description:
+      '分流规则(整组替换,null = 清空):只进这位客户的 Clash / sing-box 订阅,排在模板规则前面,客户更新订阅就生效。新建客户时还没有线路,只能配去向是 proxy / direct / reject 的规则',
+    properties: {
+      groups: {
+        type: 'array',
+        maxItems: 10,
+        description: '自建分组:客户在客户端里能看到、能切换',
+        items: {
+          type: 'object',
+          properties: {
+            name: str('分组名,如 AI'),
+            type: { type: 'string', enum: ['select', 'url-test', 'fallback'], description: 'select = 手动选;url-test = 自动测速选最快的;fallback = 前面的不通才换下一个' },
+            lines: { type: 'array', items: { type: 'integer' }, minItems: 1, description: '这位客户的线路 id' },
+          },
+          required: ['name', 'lines'],
+        },
+      },
+      rules: {
+        type: 'array',
+        maxItems: 30,
+        items: {
+          type: 'object',
+          properties: {
+            match: {
+              type: 'array',
+              items: { type: 'string' },
+              minItems: 1,
+              maxItems: 500,
+              description: '条件(命中任意一项就算):域名(连同子域名,如 openai.com)、full:完整域名、keyword:关键词、IP 或网段。不收 geosite: 这类分类写法',
+            },
+            to: {
+              type: 'object',
+              description: '去向:{kind:"line",line_id} 他的某条线路;{kind:"group",name} 上面的自建分组;{kind:"proxy"} 模板的主分组(节点选择);{kind:"direct"} 直连;{kind:"reject"} 拦截',
+              properties: { kind: { type: 'string', enum: ['line', 'group', 'proxy', 'direct', 'reject'] }, line_id: { type: 'integer' }, name: { type: 'string' } },
+              required: ['kind'],
+            },
+          },
+          required: ['match', 'to'],
+        },
+      },
+    },
+  },
   sub_links: {
     type: 'array',
     items: { type: 'string' },

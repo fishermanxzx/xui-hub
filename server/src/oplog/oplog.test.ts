@@ -49,6 +49,11 @@ test('操作日志:登录、客户的新建 / 修改(只写改了的,前后对�
     await call('PATCH', `/customers/${c.id}`, { quota_bytes: 200 * 1024 ** 3, monthly_fee: null, remark: '老客户' });
     assert.equal(summaries(db)[0], '修改客户「张三」:备注改成「老客户」;额度 100 GB → 200 GB;月费 30 → 没填');
 
+    await call('PATCH', `/customers/${c.id}`, { sub_rules: { rules: [{ match: ['openai.com'], to: { kind: 'proxy' } }] } });
+    assert.equal(summaries(db)[0], '修改客户「张三」:分流规则改了(现在 1 条规则、0 个分组)');
+    await call('PATCH', `/customers/${c.id}`, { sub_rules: null });
+    assert.equal(summaries(db)[0], '修改客户「张三」:清空了分流规则');
+
     await call('POST', `/customers/${c.id}/renew`, { months: 1, amount: 30, note: '微信' });
     assert.match(summaries(db)[0], /^给「张三」续费 1 个月:到期 不限期 → \d{4}-\d{2}-\d{2};收款 30;备注「微信」$/);
     await call('POST', `/customers/${c.id}/payments`, { amount: -5 });
@@ -95,7 +100,7 @@ test('操作日志:登录、客户的新建 / 修改(只写改了的,前后对�
     await call('DELETE', `/customers/${c.id}`);
     assert.equal(summaries(db)[0], '删除客户「张三」(连同 0 条线路)');
     // 客户删了,他的日志还能按 id 筛出来
-    assert.equal(listOpLog(db, { customer_id: c.id }).rows.length, 13);
+    assert.equal(listOpLog(db, { customer_id: c.id }).rows.length, 15);
     assert.deepEqual(listOpLog(db, { failed: true }).rows.map((r) => r.summary), ['给「#999」续费', '记一笔收入 0', '登录']);
     assert.deepEqual(listOpLog(db, { q: '退款' }).rows.map((r) => r.summary), ['给「张三」记一笔退款 -5']);
   } finally {

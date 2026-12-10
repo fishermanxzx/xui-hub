@@ -35,7 +35,7 @@ const customer = (id, name, remark, quotaGb, expireDays, lines, extra = {}) => {
   const expire_at = expireDays == null ? 0 : now + expireDays * DAY;
   const state = expire_at && expire_at <= now ? 'expired' : quota_bytes && used >= quota_bytes ? 'over_quota' : 'active';
   const token = ['8Fq2mXvT1kLr9aZc0WbnYeHd', 'pV7sQ3uJxN5tRg2Kc8LmZa1E', 'Hy6dTz4BwC9eXo3MfN1qKs7U'][id - 1];
-  return { id, name, remark, quota_bytes, expire_at, sub_token: token, sub_url: `https://hub.example.com/sub/${token}`, sub_fetched_at: now - 2_400_000, sub_fetched_ua: 'clash-verge/v2.2.3', sub_clients: 2, sub_ips: 2, created_at: now - 30 * DAY, updated_at: now - DAY, lines, actual_up: used_up, actual_down: used_down, actual_used: used, carried_up: 0, carried_down: 0, carried_used_up: 0, carried_used_down: 0, used_up, used_down, used, state, sub_links: [], upstreams: [], upstream_mode: 'merge', upstream_userinfo: false, monthly_fee: null, ...extra };
+  return { id, name, remark, quota_bytes, expire_at, sub_token: token, sub_url: `https://hub.example.com/sub/${token}`, sub_fetched_at: now - 2_400_000, sub_fetched_ua: 'clash-verge/v2.2.3', sub_clients: 2, sub_ips: 2, created_at: now - 30 * DAY, updated_at: now - DAY, lines, actual_up: used_up, actual_down: used_down, actual_used: used, carried_up: 0, carried_down: 0, carried_used_up: 0, carried_used_down: 0, used_up, used_down, used, state, sub_links: [], upstreams: [], upstream_mode: 'merge', upstream_userinfo: false, monthly_fee: null, sub_rules: { groups: [], rules: [] }, ...extra };
 };
 const customers = [
   customer(1, '张三', '月付 30', 200, 18, [
@@ -53,7 +53,17 @@ const customers = [
         { when: {}, to: { kind: 'socks', tag: 'socks-jp', address: 'jp1.example.com:31825', socks_id: 4 }, fallback: true, origin: 'xui' },
       ] }),
     line(1, { kind: 'relay', panel_id: 1, panel_name: '香港-1', inbound_id: 2, inbound_remark: 'hy2', protocol: 'hysteria', email: '张三-2', up: 0.4 * GB, down: 5.6 * GB, exit_kind: 'socks', exit_socks_id: 1, exit_socks_name: '美国家宽-ATT', exit_label: 'SOCKS 美国家宽-ATT' }),
-  ], { monthly_fee: 30, last_payment: { amount: 30, paid_at: now - 12 * DAY } }),
+  ], {
+    monthly_fee: 30, last_payment: { amount: 30, paid_at: now - 12 * DAY },
+    // 分流规则:AI 走美国那条线路,公司内网直连
+    sub_rules: {
+      groups: [{ name: 'AI', type: 'select', lines: [1] }],
+      rules: [
+        { match: ['openai.com', 'chatgpt.com', 'anthropic.com', 'claude.ai'], to: { kind: 'group', name: 'AI' } },
+        { match: ['intra.example.com', '10.0.0.0/8'], to: { kind: 'direct' } },
+      ],
+    },
+  }),
   customer(2, '李四', '流量包', 100, 40, [
     line(2, { kind: 'relay', panel_id: 1, panel_name: '香港-1', inbound_id: 1, inbound_remark: 'vless-reality', protocol: 'vless', email: '李四', up: 6.2 * GB, down: 94.1 * GB, last_online: now - 2 * DAY, enable: false, auto_disabled: true, exit_kind: 'socks', exit_socks_id: 2, exit_socks_name: '台湾家宽', exit_label: 'SOCKS 台湾家宽' }),
   ], { sub_fetched_ua: 'Shadowrocket/2701 CFNetwork/3826 Darwin/24.6.0', sub_clients: 1, sub_ips: 1, monthly_fee: 50, last_payment: { amount: 50, paid_at: now - 20 * DAY } }),
@@ -212,6 +222,18 @@ createServer((req, res) => {
       const row = list.find((x) => x.id === Number(m0[2]));
       if (row) Object.assign(row, Object.fromEntries(Object.entries(JSON.parse(raw || '{}')).filter(([, v]) => v !== undefined)));
       json(row ?? {});
+    });
+    return;
+  }
+  // 改客户:把请求体并进去(演示用,不校验);分流规则传 null = 清空
+  if (req.method === 'PATCH' && (m0 = p.match(/^\/api\/customers\/(\d+)$/))) {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const c = customers.find((x) => x.id === Number(m0[1]));
+      const body = JSON.parse(raw || '{}');
+      if (c) Object.assign(c, body, 'sub_rules' in body ? { sub_rules: body.sub_rules ?? { groups: [], rules: [] } } : {});
+      json({ ...(c ?? {}), ops: [] });
     });
     return;
   }

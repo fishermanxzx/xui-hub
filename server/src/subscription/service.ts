@@ -6,6 +6,7 @@ import { renameLinks } from './nodeName';
 import { XUIClient } from '../xui/client';
 
 export interface LineLinks {
+  line_id: number;
   panel_id: number;
   panel_name: string;
   email: string;
@@ -29,7 +30,7 @@ export function defaultFetcher(opts: { timeoutMs: number }): LinkFetcher {
 export async function collectLinks(db: DB, customerId: number, fetcher: LinkFetcher): Promise<LineLinks[]> {
   const lines = db
     .prepare(
-      `SELECT l.panel_id, l.email, l.node_name, p.node_name AS panel_node_name, p.name AS panel_name, p.base_url, p.token
+      `SELECT l.id, l.panel_id, l.email, l.node_name, p.node_name AS panel_node_name, p.name AS panel_name, p.base_url, p.token
        FROM lines l
        JOIN panels p ON p.id = l.panel_id
        WHERE l.customer_id = ?
@@ -39,7 +40,7 @@ export async function collectLinks(db: DB, customerId: number, fetcher: LinkFetc
 
   return Promise.all(
     lines.map(async (row): Promise<LineLinks> => {
-      const base = { panel_id: row.panel_id, panel_name: row.panel_name, email: row.email };
+      const base = { line_id: row.id, panel_id: row.panel_id, panel_name: row.panel_name, email: row.email };
       try {
         const panel = { name: row.panel_name, base_url: row.base_url, token: row.token };
         const links = (await fetcher(panel, row.email)).filter((l) => typeof l === 'string' && l.includes('://'));

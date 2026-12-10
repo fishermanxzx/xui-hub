@@ -333,3 +333,34 @@ test('调整本期已用:按计费用量加减(不乘面板倍率),记进结转,
   assert.throws(() => adjustUsage(db, c, { down: 1.5 }), /要是整数/);
   assert.throws(() => adjustUsage(db, 999, { down: 1 }), /客户不存在/);
 });
+
+test('分流规则:整组替换,线路要是这位客户自己的;没传不动,null 清掉;线路删了规则留着、还能再存', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'p');
+  const id = createCustomer(db, { name: '张三', sub_rules: { rules: [{ match: ['Intra.Example.com'], to: { kind: 'direct' } }] } });
+  assert.deepEqual(getCustomer(db, id)!.sub_rules, { groups: [], rules: [{ match: ['intra.example.com'], to: { kind: 'direct' } }] });
+  // 新建时还没有线路,指向线路的规则存不了
+  assert.throws(() => createCustomer(db, { name: '李四', sub_rules: { rules: [{ match: ['a.com'], to: { kind: 'line', line_id: 1 } }] } }), /不是这位客户的/);
+  const other = createCustomer(db, { name: '王五' });
+  assert.deepEqual(getCustomer(db, other)!.sub_rules, { groups: [], rules: [] });
+  const mine = line(db, id, p.id, 'zhang').id;
+  const theirs = line(db, other, p.id, 'wang').id;
+
+  const rules = { groups: [{ name: 'AI', type: 'url-test', lines: [mine] }], rules: [{ match: ['openai.com'], to: { kind: 'group', name: 'AI' } }, { match: ['a.com'], to: { kind: 'line', line_id: mine } }] };
+  updateCustomer(db, id, { sub_rules: rules });
+  assert.deepEqual(getCustomer(db, id)!.sub_rules, rules);
+  assert.deepEqual(listCustomers(db).find((c) => c.id === id)!.sub_rules, rules);
+  assert.throws(() => updateCustomer(db, id, { sub_rules: { groups: [{ name: 'x', lines: [theirs] }] } }), /不是这位客户的/);
+  updateCustomer(db, id, { remark: '改别的' });
+  assert.deepEqual(getCustomer(db, id)!.sub_rules, rules);
+
+  // 线路删了:原来的规则还在(这次订阅不出),照原样再存不报错;换成一条从没有过的线路还是不行
+  deleteLine(db, mine);
+  assert.deepEqual(getCustomer(db, id)!.sub_rules, rules);
+  updateCustomer(db, id, { sub_rules: rules });
+  assert.throws(() => updateCustomer(db, id, { sub_rules: { rules: [{ match: ['a.com'], to: { kind: 'line', line_id: 999 } }] } }), /不是这位客户的/);
+
+  updateCustomer(db, id, { sub_rules: null });
+  assert.deepEqual(getCustomer(db, id)!.sub_rules, { groups: [], rules: [] });
+  assert.deepEqual(db.prepare('SELECT sub_rules FROM customers WHERE id = ?').get(id), { sub_rules: '' });
+});

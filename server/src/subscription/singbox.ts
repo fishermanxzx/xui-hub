@@ -3,9 +3,10 @@
 // sing-box 1.12 起 DNS 服务器换了新写法(旧写法 1.14 删除),按客户端版本输出对应写法。
 
 import type { ProxyNode, Transport } from './nodes';
+import { DIRECT, REJECT, type ResolvedRule, type ResolvedSubRules } from './subRules';
 
-const SELECT = '节点选择';
-const AUTO = '自动选择';
+export const SELECT = '节点选择';
+export const AUTO = '自动选择';
 
 /** UA 里带 sing-box 版本且低于 1.12 时用旧 DNS 写法;认不出版本(如 Hiddify)用新写法 */
 export function singboxLegacyDns(ua: string | undefined): boolean {
@@ -96,11 +97,38 @@ function outbound(node: ProxyNode, insecure: boolean): Record<string, unknown> {
   };
 }
 
+/** 自动测速的分组;sing-box 没有故障转移,那一类也按测速选最快的 */
+const urltest = (tag: string, outbounds: string[]) => ({
+  tag,
+  type: 'urltest',
+  url: 'https://www.gstatic.com/generate_204',
+  interval: '10m',
+  tolerance: 50,
+  idle_timeout: '30m',
+  interrupt_exist_connections: false,
+  outbounds,
+});
+
+const selector = (tag: string, outbounds: string[]) => ({ tag, type: 'selector', interrupt_exist_connections: true, outbounds });
+
+/** 客户的一条分流规则 → 路由规则(域名、IP 写在同一条里是「或」) */
+function customRule(r: ResolvedRule): Record<string, unknown> {
+  return {
+    ...(r.full.length ? { domain: r.full } : {}),
+    ...(r.suffix.length ? { domain_suffix: r.suffix } : {}),
+    ...(r.keyword.length ? { domain_keyword: r.keyword } : {}),
+    ...(r.ip.length ? { ip_cidr: r.ip } : {}),
+    ...(r.to === REJECT ? { action: 'reject' } : { action: 'route', outbound: r.to === DIRECT ? 'DIRECT' : r.to }),
+  };
+}
+
 /**
  * @param insecure hysteria2 / trojan / vmess 是否跳过证书校验(与 subconverter 的 scv 参数一致);vless 只看链接自己带的 allowInsecure,reality 不涉及证书
+ * @param custom 这位客户的分流规则(已经换成节点名):分组接在自动选择后面,规则排在国内直连之前
  */
-export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; insecure: boolean; independentCache?: boolean }): Record<string, unknown> {
+export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; insecure: boolean; independentCache?: boolean; custom?: ResolvedSubRules }): Record<string, unknown> {
   const tags = nodes.map((n) => n.name);
+  const custom = opts.custom ?? { groups: [], rules: [] };
   // 分组和路由规则是本系统的;DNS、入站(TUN / 本地端口)、日志照一家在卖的代理商的 sing-box 配置抄。
   // DNS:
   // - 国外(remote)用 DoH 并经代理:1.12 起 DNS 服务器不写 detour 就是直连,直连查 1.1.1.1 会被投毒
@@ -137,17 +165,9 @@ export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; ins
     ],
     outbounds: [
       { tag: 'DIRECT', type: 'direct', ...(opts.legacyDns ? {} : { domain_resolver: { server: 'cn' } }) },
-      { tag: SELECT, type: 'selector', interrupt_exist_connections: true, outbounds: [AUTO, ...tags] },
-      {
-        tag: AUTO,
-        type: 'urltest',
-        url: 'https://www.gstatic.com/generate_204',
-        interval: '10m',
-        tolerance: 50,
-        idle_timeout: '30m',
-        interrupt_exist_connections: false,
-        outbounds: tags,
-      },
+      selector(SELECT, [AUTO, ...tags]),
+      urltest(AUTO, tags),
+      ...custom.groups.map((g) => (g.type === 'select' ? selector(g.name, g.members) : urltest(g.name, g.members))),
       ...nodes.map((n) => outbound(n, opts.insecure)),
     ],
     route: {
@@ -158,6 +178,7 @@ export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; ins
         { ip_is_private: true, action: 'route', outbound: 'DIRECT' },
         { clash_mode: '关闭代理', action: 'route', outbound: 'DIRECT' },
         { clash_mode: '全局代理', action: 'route', outbound: SELECT },
+        ...custom.rules.map(customRule),
         { rule_set: ['geosite-cn', 'geoip-cn'], action: 'route', outbound: 'DIRECT' },
       ],
       auto_detect_interface: true,

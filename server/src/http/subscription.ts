@@ -12,7 +12,8 @@ import { DEFAULT_CONVERT_OPTIONS, isBrowserUA, isShadowrocketUA, isStashUA, targ
 import { buildLoon, buildQuantumultX } from '../subscription/apple';
 import { applyMihomoTemplate, lowerMode, noLanAccess, withRealityMlkem, withTrojanFingerprint } from '../subscription/mihomo';
 import { parseNodes } from '../subscription/nodes';
-import { buildSingbox, singboxIndependentCache, singboxLegacyDns } from '../subscription/singbox';
+import { AUTO, buildSingbox, SELECT, singboxIndependentCache, singboxLegacyDns } from '../subscription/singbox';
+import { applyClashSubRules, hasSubRules, lineNodeKeys, resolveForSingbox, type SubRules } from '../subscription/subRules';
 import { customerIdByLink } from '../subscription/customLinks';
 import { clientIp, recordSubFetch } from '../subscription/fetchLog';
 import { collectLinks, encodeSubscription, mergeLinks, userinfoHeader, type LinkFetcher } from '../subscription/service';
@@ -73,11 +74,15 @@ function formatHeaders(target: Target, name: string, userinfo: string): Record<s
 /** 这几种格式由本系统直接生成(subconverter 0.9.9 的输出在新版客户端上加载失败或缺参数) */
 const OWN_TARGETS = new Set<Target>(['singbox', 'quanx', 'loon']);
 
-function renderOwn(target: Target, links: string[], ua: string | undefined): string {
+/** sub = 这位客户的分流规则和各线路的节点 key(只有 sing-box 用;Quantumult X / Loon 给的是节点列表,没有规则) */
+function renderOwn(target: Target, links: string[], ua: string | undefined, sub?: { rules: SubRules; keys: ReadonlyMap<number, string[]> }): string {
   const nodes = parseNodes(links);
   // 跳过证书校验(与 subconverter 的 scv=true 一致):落地机多用 IP 证书 / 自签证书
   const insecure = DEFAULT_CONVERT_OPTIONS.scv !== 'false';
-  if (target === 'singbox') return JSON.stringify(buildSingbox(nodes, { legacyDns: singboxLegacyDns(ua), insecure, independentCache: singboxIndependentCache(ua) }));
+  if (target === 'singbox') {
+    const custom = sub ? resolveForSingbox(sub.rules, nodes, sub.keys, { proxy: SELECT, taken: [SELECT, AUTO, 'DIRECT'] }) : undefined;
+    return JSON.stringify(buildSingbox(nodes, { legacyDns: singboxLegacyDns(ua), insecure, independentCache: singboxIndependentCache(ua), custom }));
+  }
   if (target === 'quanx') return buildQuantumultX(nodes);
   return buildLoon(nodes, { insecure });
 }
@@ -101,6 +106,13 @@ export function subscriptionRouter(deps: SubscriptionDeps): Router {
   const r = Router();
 
   /**
+   * 配了分流规则的客户:各线路在最近一次取节点时出的节点 key(客户 id → 线路 id → key)。
+   * Clash 的订阅是 subconverter 回源 /internal/nodes 取的节点,转完回到这里时要知道哪个节点是哪条线路的,就记在这
+   */
+  const lineKeys = new Map<number, Map<number, string[]>>();
+  const noKeys: ReadonlyMap<number, string[]> = new Map();
+
+  /**
    * 客户的节点:自己各线路的,加上外部订阅的(upstream = false 时不带外部订阅:请求来自别处的 xui-hub 拉外部订阅,见 HOP_HEADER;
    * 客户设了只给自己线路的(own)也不带)。
    * 外部订阅 60 秒内取过就用存着的,取不到也用上次成功的
@@ -116,6 +128,8 @@ export function subscriptionRouter(deps: SubscriptionDeps): Router {
     // 全部来源(线路 + 外部订阅)都取不到时报错(502):客户端保留原来的配置,不会被一份空订阅冲掉
     const sources = lines.length + up.total;
     const failed = lines.filter((l) => l.error).length + up.failed;
+    if (hasSubRules(c.sub_rules)) lineKeys.set(c.id, lineNodeKeys(lines));
+    else lineKeys.delete(c.id);
     if (sources && failed === sources) throw new Error(up.total ? `全部 ${sources} 个来源(线路 / 外部订阅)都取不到节点` : `全部 ${sources} 条线路都取不到节点`);
     return uniqueNames([...new Set([...mergeLinks(lines), ...up.links])]);
   };
@@ -219,7 +233,8 @@ export function subscriptionRouter(deps: SubscriptionDeps): Router {
       return;
     }
     if (OWN_TARGETS.has(target)) {
-      sendOwn(res, target, renderOwn(target, await nodes(customer, upstream), ua));
+      const links = await nodes(customer, upstream);
+      sendOwn(res, target, renderOwn(target, links, ua, hasSubRules(customer.sub_rules) ? { rules: customer.sub_rules, keys: lineKeys.get(customer.id) ?? noKeys } : undefined));
       return;
     }
     if (!deps.convert) {
@@ -227,7 +242,10 @@ export function subscriptionRouter(deps: SubscriptionDeps): Router {
       return;
     }
     const source = `${deps.internalBaseUrl}/internal/nodes/${customer.id}?key=${encodeURIComponent(deps.internalSecret)}${upstream ? '' : '&hop=1'}`;
-    res.send(withTemplate(req, target, customer.name, (await deps.convert(target, source, { ...DEFAULT_CONVERT_OPTIONS, config: templateUrl(customer.sub_template) })).body));
+    const converted = (await deps.convert(target, source, { ...DEFAULT_CONVERT_OPTIONS, config: templateUrl(customer.sub_template) })).body;
+    // 分流规则只进 Clash 的整份配置(Surge 给的是节点列表)
+    const body = target === 'clash' ? applyClashSubRules(converted, customer.sub_rules, lineKeys.get(customer.id) ?? noKeys) : converted;
+    res.send(withTemplate(req, target, customer.name, body));
   };
 
   // 自定义链接:先于下面的路由匹配(本程序自己用的路径不会被占,见 isReserved)

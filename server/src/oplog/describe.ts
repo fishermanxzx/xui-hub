@@ -172,6 +172,10 @@ function customerDiff(a: CustomerView, b: CustomerView): string[] {
   ch('设备数上限', a.limit_devices, b.limit_devices, (n) => (n ? String(n) : '不限'));
   ch('月费', a.monthly_fee, b.monthly_fee, money);
   if (a.sub_template !== b.sub_template) out.push('换了订阅模板');
+  if (JSON.stringify(a.sub_rules) !== JSON.stringify(b.sub_rules)) {
+    const n = b.sub_rules;
+    out.push(n.rules.length || n.groups.length ? `分流规则改了(现在 ${n.rules.length} 条规则、${n.groups.length} 个分组)` : '清空了分流规则');
+  }
   if (JSON.stringify(a.sub_links) !== JSON.stringify(b.sub_links)) out.push(`自定义链接 ${a.sub_links.length} → ${b.sub_links.length} 条`);
   const ups = (c: CustomerView) => JSON.stringify(c.upstreams.map((u) => [u.url, u.node_name]));
   if (ups(a) !== ups(b)) out.push(`外部订阅改了(现在 ${b.upstreams.length} 个)`);

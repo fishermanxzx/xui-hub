@@ -18,6 +18,7 @@ import CustomerFilters from '../components/CustomerFilters.vue';
 import { fromRow, toRow, type RuleRow } from '../ruleRows';
 import CustomerRenew from '../components/CustomerRenew.vue';
 import CustomerVisits from '../components/CustomerVisits.vue';
+import CustomerSubRules from '../components/CustomerSubRules.vue';
 import Select, { type SelectOption } from '../components/Select.vue';
 import ActionMenu, { type MenuItem } from '../components/ActionMenu.vue';
 import { CUSTOMER_SORTS, exitIps, lastOnline, lineExitIps, matchState, panelsTagged, queryCustomers, type CustomerQuery, type CustomerSort } from '../customerQuery';
@@ -336,6 +337,13 @@ const topoFor = ref<Customer | null>(null);
 /** 流量趋势弹窗 */
 const trafficFor = ref<Customer | null>(null);
 const visitsFor = ref<Customer | null>(null);
+/** 「分流规则」弹窗开给谁 */
+const subRulesFor = ref<Customer | null>(null);
+const subRulesCount = (c: Customer) => c.sub_rules.rules.length + c.sub_rules.groups.length;
+async function subRulesDone() {
+  subRulesFor.value = null;
+  await load();
+}
 
 // ---------- 订阅 ----------
 const qrFor = ref<Customer | null>(null);
@@ -1078,6 +1086,7 @@ async function enableLine(c: Customer, l: Line) {
 const customerMenu = (c: Customer): MenuItem[] => [
   { label: t('customers.trafficTrend'), run: () => (trafficFor.value = c) },
   { label: t('visits.menu'), run: () => (visitsFor.value = c) },
+  { label: subRulesCount(c) ? t('subRules.menuCount', { n: subRulesCount(c) }) : t('subRules.menu'), run: () => (subRulesFor.value = c) },
   { label: t('customers.topology'), run: () => (topoFor.value = c), disabled: !c.lines.length },
   { label: t('customers.swapExit'), run: () => (swapFor.value = c), disabled: !c.lines.length },
   { label: t('customers.exitAll'), run: () => (exitFor.value = { customer: c, lines: c.lines }), disabled: !c.lines.length },
@@ -1606,6 +1615,10 @@ function exitText(l: Line): string {
 
   <Modal v-if="visitsFor" :title="t('visits.title', { name: visitsFor.name })" wide @close="visitsFor = null">
     <CustomerVisits :customer="visitsFor" :panels="panels" />
+  </Modal>
+
+  <Modal v-if="subRulesFor" :title="t('subRules.title', { name: subRulesFor.name })" wide @close="subRulesFor = null">
+    <CustomerSubRules :customer="subRulesFor" @done="subRulesDone" />
   </Modal>
 
   <Modal v-if="topoFor" :title="t('customers.topoTitle', { name: topoFor.name })" wide @close="topoFor = null">

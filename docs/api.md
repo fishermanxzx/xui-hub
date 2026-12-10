@@ -33,6 +33,7 @@ Authorization: Bearer xh_……
 | `monthly_fee` | 月费(每月收这位客户多少),`null` = 没填;只用来记账,不影响任何功能。写的时候传 `null` 或空字符串 = 清掉 |
 | `sub_devices` | 已经拉过订阅的设备数 |
 | `sub_template` | Clash 订阅模板:空 = 默认,内置模板 id,或 https 模板地址 |
+| `sub_rules` | 分流规则:只加进这位客户的 Clash 系和 sing-box 订阅,排在模板规则前面,客户更新订阅就生效。`{ groups, rules }`,整组替换,`null` = 清空。`groups`(最多 10 个):`{ name, type, lines }`,`type` 是 `select` 手动选 / `url-test` 自动选最快的 / `fallback` 前面的不通才换,`lines` 是这位客户的线路 id。`rules`(最多 30 条,从上往下匹配):`{ match, to }`,`match` 是条件数组(每条最多 500 项,命中一项就算):域名(连同子域名,如 `openai.com`)、`full:完整域名`、`keyword:关键词`、IP 或网段,不收 `geosite:` 这类分类写法;`to` 是去向:`{ kind: "line", line_id }` 他的某条线路、`{ kind: "group", name }` 上面的分组、`{ kind: "proxy" }` 模板的主分组、`{ kind: "direct" }` 直连、`{ kind: "reject" }` 拦截。线路这次没出节点(停了、删了、面板取不到)时,指向它的规则和分组这次不出 |
 | `actual_up` / `actual_down` / `actual_used` | 只读:本期实际流量(字节)= 各线路之和 + 结转 |
 | `carried_up` / `carried_down` | 只读:结转的实际流量(字节):删掉的线路本期用掉的、面板上计数被清零或重建前的、手动调整的;清零时一起清。手动减过时可以是负数 |
 | `carried_used_up` / `carried_used_down` | 只读:结转的计费用量(字节):结转时按当时那条线路的流量倍率折好存下(手动调整的按 1),之后改倍率不重算它 |
@@ -50,7 +51,7 @@ Authorization: Bearer xh_……
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/customers` | 全部客户 |
-| POST | `/customers` | 新建。请求体:`name`(必填)、`remark`、`quota_bytes`、`expire_at`、`reset_day`、`limit_devices`、`monthly_fee`、`sub_template`、`sub_links`、`upstreams`、`upstream_mode`、`upstream_userinfo` |
+| POST | `/customers` | 新建。请求体:`name`(必填)、`remark`、`quota_bytes`、`expire_at`、`reset_day`、`limit_devices`、`monthly_fee`、`sub_template`、`sub_rules`、`sub_links`、`upstreams`、`upstream_mode`、`upstream_userinfo` |
 | PATCH | `/customers/:id` | 修改,只传要改的字段。改了额度 / 到期会立刻停用或恢复他的客户端 |
 | POST | `/customers/:id/renew` | 续费。请求体:`months`(1-120,按自然月加,日子不变;那个月没有这一天就取月底)或 `days`(1-3650),给一个;`amount`(可选,收了多少钱,负数 = 退款)、`paid_at`(可选,收款日期,毫秒,默认现在)、`note`(可选,备注,最多 200 字)、`reset_usage`(可选,`true` 时顺带把流量清零)。在现在的到期日上加,已到期或没设到期日的从现在起算。每次都记一条续费记录(没填 `amount` 的记成只续期),返回的客户里带 `payment` |
 | GET | `/customers/:id/payments` | 这位客户的续费 / 收款记录,新的在前 |

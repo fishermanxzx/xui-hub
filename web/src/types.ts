@@ -304,6 +304,8 @@ export interface Customer {
   next_reset_at: number;
   /** Clash 订阅模板:'' = 默认,内置模板 id,或自定义 https 地址 */
   sub_template: string;
+  /** 分流规则:这位客户的订阅里单独加的分组和规则(Clash / sing-box) */
+  sub_rules: SubRules;
   /** 能拉订阅的设备数上限,0 = 不限 */
   limit_devices: number;
   /** 月费,null = 没填;只用来记账 */
@@ -370,6 +372,29 @@ export interface SubDevice {
   last_at: number;
 }
 
+export type SubGroupType = 'select' | 'url-test' | 'fallback';
+
+/** 分流规则里的自建分组:客户在客户端里能看到、能切换 */
+export interface SubGroup {
+  name: string;
+  type: SubGroupType;
+  /** 线路 id */
+  lines: number[];
+}
+
+export type SubTarget = { kind: 'line'; line_id: number } | { kind: 'group'; name: string } | { kind: 'proxy' } | { kind: 'direct' } | { kind: 'reject' };
+
+export interface SubRule {
+  /** 域名(连同子域名)、full:完整域名、keyword:关键词、IP / 网段 */
+  match: string[];
+  to: SubTarget;
+}
+
+export interface SubRules {
+  groups: SubGroup[];
+  rules: SubRule[];
+}
+
 export interface CustomerInput {
   name?: string;
   remark?: string;
@@ -377,6 +402,8 @@ export interface CustomerInput {
   expire_at?: number;
   reset_day?: number;
   sub_template?: string;
+  /** 整组替换;null = 清掉 */
+  sub_rules?: SubRules | null;
   limit_devices?: number;
   monthly_fee?: number | null;
   sub_links?: string[];
