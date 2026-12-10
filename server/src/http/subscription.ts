@@ -244,7 +244,11 @@ export function subscriptionRouter(deps: SubscriptionDeps): Router {
     const source = `${deps.internalBaseUrl}/internal/nodes/${customer.id}?key=${encodeURIComponent(deps.internalSecret)}${upstream ? '' : '&hop=1'}`;
     const converted = (await deps.convert(target, source, { ...DEFAULT_CONVERT_OPTIONS, config: templateUrl(customer.sub_template) })).body;
     // 分流规则只进 Clash 的整份配置(Surge 给的是节点列表)
-    const body = target === 'clash' ? applyClashSubRules(converted, customer.sub_rules, lineKeys.get(customer.id) ?? noKeys) : converted;
+    const ruled = target === 'clash' && hasSubRules(customer.sub_rules);
+    // 线路 → 节点的对应是 subconverter 回源(/internal/nodes)时记下的。subconverter 把回源的结果缓存一小会儿,
+    // 这次没回源、手上又没有(刚配上规则、程序刚重启)就自己取一遍,不然这次订阅里规则和分组都出不来
+    if (ruled && !lineKeys.has(customer.id)) lineKeys.set(customer.id, lineNodeKeys(await collectLinks(db, customer.id, deps.fetcher)));
+    const body = ruled ? applyClashSubRules(converted, customer.sub_rules, lineKeys.get(customer.id) ?? noKeys) : converted;
     res.send(withTemplate(req, target, customer.name, body));
   };
 

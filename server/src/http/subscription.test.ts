@@ -747,3 +747,34 @@ test('分流规则:只进配了的客户的 Clash 和 sing-box 订阅;Clash 按�
     await close();
   }
 });
+
+test('分流规则:subconverter 用缓存没回源时(刚配上规则、程序刚重启),Clash 订阅里规则和分组照样出', async () => {
+  const { db, id, token } = setup();
+  const [la] = getCustomer(db, id)!.lines;
+  // 假的 subconverter:像真的那样把回源的结果缓存着,第二次不再回源
+  let cached: string | undefined;
+  let fetched = 0;
+  const convert: Converter = async (_target, source) => {
+    if (cached === undefined) {
+      fetched++;
+      const links = (await decode(await fetch(source))).split('\n').filter(Boolean);
+      const proxies = links.map((l) => {
+        const u = new URL(l);
+        return `  - {name: 🏳 ${decodeURIComponent(u.hash.slice(1))}, server: ${u.hostname}, port: ${u.port}, type: ${u.protocol === 'vless:' ? 'vless, uuid' : 'hysteria2, password'}: ${u.username}}`;
+      });
+      cached = `mode: Rule\nproxies:\n${proxies.join('\n')}\nproxy-groups:\n  - name: 节点\n    type: select\n    proxies:\n      - DIRECT\nrules:\n  - MATCH,节点\n`;
+    }
+    return { body: cached };
+  };
+  const { link, close } = await serve(db, convert);
+  try {
+    // 还没配规则时拉过一次:subconverter 有了缓存
+    assert.doesNotMatch(await (await get(link(token), CLASH_UA)).text(), /openai/);
+    updateCustomer(db, id, { sub_rules: { groups: [{ name: 'AI', type: 'select', lines: [la.id] }], rules: [{ match: ['openai.com'], to: { kind: 'group', name: 'AI' } }] } });
+    const clash = await (await get(link(token), CLASH_UA)).text();
+    assert.equal(fetched, 1);
+    assert.match(clash, / {2}- name: "AI"\n {4}type: select\n {4}proxies:\n {6}- "🏳 A"\nrules:\n {2}- "DOMAIN-SUFFIX,openai\.com,AI"\n/);
+  } finally {
+    await close();
+  }
+});
