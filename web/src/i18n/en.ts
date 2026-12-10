@@ -387,6 +387,7 @@ const en: Messages = {
     typeUrlTest: 'Fastest (auto test)',
     typeFallback: 'Fallback (next one when the first is down)',
     groupLines: 'Lines in it',
+    groupExclusive: 'Use these lines only in this group; keep them out of the node selector, auto select and other groups',
     pickLines: 'Pick lines',
     clearLines: 'Clear',
     addGroup: '+ Add a group',

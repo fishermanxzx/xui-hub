@@ -34,7 +34,7 @@ Authorization: Bearer xh_……
 | `paused_at` | 暂停的时间(毫秒),`0` = 没暂停。暂停期间线路全部停用、订阅不出节点,到期日照常走。写的时候用 `paused`:`true` = 暂停,`false` = 恢复(暂停时停掉的线路重新启用,面板上手动停的不动) |
 | `sub_devices` | 已经拉过订阅的设备数 |
 | `sub_template` | Clash 订阅模板:空 = 默认,内置模板 id,或 https 模板地址 |
-| `sub_rules` | 分流规则:只加进这位客户的 Clash 系和 sing-box 订阅,排在模板规则前面,客户更新订阅就生效。`{ groups, rules }`,整组替换,`null` = 清空。`groups`(最多 10 个):`{ name, type, lines }`,`type` 是 `select` 手动选 / `url-test` 自动选最快的 / `fallback` 前面的不通才换,`lines` 是这位客户的线路 id。`rules`(最多 30 条,从上往下匹配):`{ match, to }`,`match` 是条件数组(每条最多 500 项,命中一项就算):域名(连同子域名,如 `openai.com`)、`full:完整域名`、`keyword:关键词`、IP 或网段,不收 `geosite:` 这类分类写法;`to` 是去向:`{ kind: "line", line_id }` 他的某条线路、`{ kind: "group", name }` 上面的分组、`{ kind: "proxy" }` 模板的主分组、`{ kind: "direct" }` 直连、`{ kind: "reject" }` 拦截。线路这次没出节点(停了、删了、面板取不到)时,指向它的规则和分组这次不出 |
+| `sub_rules` | 分流规则:只加进这位客户的 Clash 系和 sing-box 订阅,排在模板规则前面,客户更新订阅就生效。`{ groups, rules }`,整组替换,`null` = 清空。`groups`(最多 10 个):`{ name, type, lines, exclusive }`,`type` 是 `select` 手动选 / `url-test` 自动选最快的 / `fallback` 前面的不通才换,`lines` 是这位客户的线路 id,`exclusive: true` = 专用(组里的线路不放进节点选择、自动选择等模板的分组,只在自建分组里用;订阅里的节点全是专用的时不生效)。`rules`(最多 30 条,从上往下匹配):`{ match, to }`,`match` 是条件数组(每条最多 500 项,命中一项就算):域名(连同子域名,如 `openai.com`)、`full:完整域名`、`keyword:关键词`、IP 或网段,不收 `geosite:` 这类分类写法;`to` 是去向:`{ kind: "line", line_id }` 他的某条线路、`{ kind: "group", name }` 上面的分组、`{ kind: "proxy" }` 模板的主分组、`{ kind: "direct" }` 直连、`{ kind: "reject" }` 拦截。线路这次没出节点(停了、删了、面板取不到)时,指向它的规则和分组这次不出 |
 | `actual_up` / `actual_down` / `actual_used` | 只读:本期实际流量(字节)= 各线路之和 + 结转 |
 | `carried_up` / `carried_down` | 只读:结转的实际流量(字节):删掉的线路本期用掉的、面板上计数被清零或重建前的、手动调整的;清零时一起清。手动减过时可以是负数 |
 | `carried_used_up` / `carried_used_down` | 只读:结转的计费用量(字节):结转时按当时那条线路的流量倍率折好存下(手动调整的按 1),之后改倍率不重算它 |

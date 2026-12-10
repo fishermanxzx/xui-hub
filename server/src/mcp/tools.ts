@@ -188,6 +188,7 @@ const customerFields = {
             name: str('分组名,如 AI'),
             type: { type: 'string', enum: ['select', 'url-test', 'fallback'], description: 'select = 手动选;url-test = 自动测速选最快的;fallback = 前面的不通才换下一个' },
             lines: { type: 'array', items: { type: 'integer' }, minItems: 1, description: '这位客户的线路 id' },
+            exclusive: { type: 'boolean', description: 'true = 专用:组里的线路只在自建分组里用,不放进节点选择、自动选择等模板的分组(全部线路都是专用的时不生效)' },
           },
           required: ['name', 'lines'],
         },

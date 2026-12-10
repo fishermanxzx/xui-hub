@@ -3,7 +3,7 @@
 // sing-box 1.12 起 DNS 服务器换了新写法(旧写法 1.14 删除),按客户端版本输出对应写法。
 
 import type { ProxyNode, Transport } from './nodes';
-import { DIRECT, REJECT, type ResolvedRule, type ResolvedSubRules } from './subRules';
+import { DIRECT, REJECT, withoutHidden, type ResolvedRule, type ResolvedSubRules } from './subRules';
 
 export const SELECT = '节点选择';
 export const AUTO = '自动选择';
@@ -124,11 +124,13 @@ function customRule(r: ResolvedRule): Record<string, unknown> {
 
 /**
  * @param insecure hysteria2 / trojan / vmess 是否跳过证书校验(与 subconverter 的 scv 参数一致);vless 只看链接自己带的 allowInsecure,reality 不涉及证书
- * @param custom 这位客户的分流规则(已经换成节点名):分组接在自动选择后面,规则排在国内直连之前
+ * @param custom 这位客户的分流规则(已经换成节点名):分组接在自动选择后面,规则排在国内直连之前;专用分组的节点不进节点选择 / 自动选择
  */
 export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; insecure: boolean; independentCache?: boolean; custom?: ResolvedSubRules }): Record<string, unknown> {
   const tags = nodes.map((n) => n.name);
-  const custom = opts.custom ?? { groups: [], rules: [] };
+  const custom: ResolvedSubRules = opts.custom ?? { groups: [], rules: [] };
+  // 专用分组里的节点不进节点选择 / 自动选择(全是专用的就照常都放)
+  const general = withoutHidden([tags], custom.hidden, tags)?.[0] ?? tags;
   // 分组和路由规则是本系统的;DNS、入站(TUN / 本地端口)、日志照一家在卖的代理商的 sing-box 配置抄。
   // DNS:
   // - 国外(remote)用 DoH 并经代理:1.12 起 DNS 服务器不写 detour 就是直连,直连查 1.1.1.1 会被投毒
@@ -165,8 +167,8 @@ export function buildSingbox(nodes: ProxyNode[], opts: { legacyDns: boolean; ins
     ],
     outbounds: [
       { tag: 'DIRECT', type: 'direct', ...(opts.legacyDns ? {} : { domain_resolver: { server: 'cn' } }) },
-      selector(SELECT, [AUTO, ...tags]),
-      urltest(AUTO, tags),
+      selector(SELECT, [AUTO, ...general]),
+      urltest(AUTO, general),
       ...custom.groups.map((g) => (g.type === 'select' ? selector(g.name, g.members) : urltest(g.name, g.members))),
       ...nodes.map((n) => outbound(n, opts.insecure)),
     ],

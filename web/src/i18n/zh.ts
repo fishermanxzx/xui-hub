@@ -385,6 +385,7 @@ export default {
     typeUrlTest: '自动选最快的',
     typeFallback: '前面的不通才换下一个',
     groupLines: '放哪些线路',
+    groupExclusive: '这些线路只给本组用,不放进节点选择、自动选择等其它分组',
     pickLines: '选线路',
     clearLines: '清空',
     addGroup: '+ 加一个分组',
