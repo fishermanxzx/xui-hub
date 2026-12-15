@@ -626,13 +626,21 @@ export function apiRouter(deps: RouteDeps): Router {
   /** 新填的外部订阅保存后马上取一次,结果(节点数 / 取不到的原因)跟着客户一起返回;取不到也照样保存 */
   const upstreamFetcher = deps.fetchUpstream ?? fetchUpstream;
   const fetchNewUpstreams = (id: number) => refreshUpstreams(db, id, upstreamFetcher, { onlyNew: true });
+  // 填了月费就顺带记一笔收款(金额 = 月费,备注「新开」),账本里算进收入;收的不是一个月的钱,到账本里改这笔
   r.post(
     '/customers',
     wrap(async (req) => {
       await checkTemplate(req.body?.sub_template);
-      const id = createCustomer(db, req.body ?? {});
+      const now = Date.now();
+      const [id, payment] = db.transaction(() => {
+        const id = createCustomer(db, req.body ?? {}, now);
+        const c = plainCustomer(id);
+        const fee = c.monthly_fee;
+        const payment = fee ? insertPayment(db, { customer_id: id, customer_name: c.name, amount: fee, paid_at: now, expire_before: c.expire_at, expire_after: c.expire_at, note: '新开' }, now) : null;
+        return [id, payment] as const;
+      })();
       await fetchNewUpstreams(id);
-      return customerOf(id);
+      return { ...customerOf(id), payment };
     }),
   );
   // 外部订阅现在就重新取一遍(不管多久前取过)
