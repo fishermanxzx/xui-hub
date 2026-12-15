@@ -261,7 +261,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'create_customer',
     title: '新建客户',
-    description: '新建一位客户(还没有线路,之后用 open_line 给他开)。返回客户信息和订阅链接。',
+    description: '新建一位客户(还没有线路,之后用 open_line 给他开)。填了月费(monthly_fee)会顺带记一笔收款(金额 = 月费),收的不是一个月的钱就用 update_payment 改。返回客户信息和订阅链接。',
     inputSchema: obj(customerFields, ['name']),
     annotations: { destructiveHint: false },
     run: async (a, ctx) => customerView(await call(ctx, 'POST', '/customers', customerInput(a)), ctx),

@@ -52,7 +52,7 @@ Authorization: Bearer xh_……
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/customers` | 全部客户 |
-| POST | `/customers` | 新建。请求体:`name`(必填)、`remark`、`quota_bytes`、`expire_at`、`reset_day`、`limit_devices`、`monthly_fee`、`sub_template`、`sub_rules`、`sub_links`、`upstreams`、`upstream_mode`、`upstream_userinfo` |
+| POST | `/customers` | 新建。请求体:`name`(必填)、`remark`、`quota_bytes`、`expire_at`、`reset_day`、`limit_devices`、`monthly_fee`、`sub_template`、`sub_rules`、`sub_links`、`upstreams`、`upstream_mode`、`upstream_userinfo`。填了 `monthly_fee`(大于 0)会顺带记一笔收款(金额 = 月费,备注「新开」),在返回的 `payment` 里;没填是 `null` |
 | PATCH | `/customers/:id` | 修改,只传要改的字段。改了额度 / 到期会立刻停用或恢复他的客户端;`paused: true` 暂停、`paused: false` 恢复,也是马上执行 |
 | POST | `/customers/:id/renew` | 续费。请求体:`months`(1-120,按自然月加,日子不变;那个月没有这一天就取月底)或 `days`(1-3650),给一个;`amount`(可选,收了多少钱,负数 = 退款)、`paid_at`(可选,收款日期,毫秒,默认现在)、`note`(可选,备注,最多 200 字)、`reset_usage`(可选,`true` 时顺带把流量清零)。在现在的到期日上加,已到期或没设到期日的从现在起算。每次都记一条续费记录(没填 `amount` 的记成只续期),返回的客户里带 `payment` |
 | GET | `/customers/:id/payments` | 这位客户的续费 / 收款记录,新的在前 |

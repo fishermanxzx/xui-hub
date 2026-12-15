@@ -38,7 +38,7 @@ test('操作日志:登录、客户的新建 / 修改(只写改了的,前后对�
     assert.deepEqual([bad.summary, bad.ok, bad.error], ['登录', false, '密码错误']);
 
     const c = (await call('POST', '/customers', { name: '张三', quota_bytes: 100 * 1024 ** 3, monthly_fee: 30 })).body;
-    assert.equal(listOpLog(db).rows[0].summary, '新建客户「张三」:额度 100 GB;月费 30');
+    assert.equal(listOpLog(db).rows[0].summary, '新建客户「张三」:额度 100 GB;月费 30(记了一笔收款)');
     assert.equal(listOpLog(db).rows[0].customer_id, c.id);
 
     // 查看不记;表单原样再存一次(什么都没改)不记
