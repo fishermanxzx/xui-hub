@@ -49,7 +49,7 @@ export function recordTraffic(db: DB, panelId: number, clients: { email: string;
 }
 
 /**
- * 一位客户最近 days 天每天的计费用量:各线路(含删掉的)每天的上下行,各乘上线路现在的倍率:线路自己设了用自己的,
+ * 一位客户最近 days 天每天的计费用量:各线路(含删掉的)每天的上下行,各乘上线路现在的倍率:不计流量的线路是 0,线路自己设了用自己的,
  * 没设(或线路已经删了)用所在面板现在的(面板卸载了的按卸载时的倍率)。
  * 自助页的「每天用量」用它,和订阅里的已用一个口径
  */
@@ -58,7 +58,7 @@ export function dailyBilled(db: DB, customerId: number, days: number, now = Date
   const index = new Map(list.map((d, i) => [d, i]));
   const bytes = list.map(() => 0);
   const rows = db
-    .prepare(`SELECT t.day, SUM(t.up + t.down) AS total, COALESCE(l.traffic_ratio, p.traffic_ratio, rp.traffic_ratio, 1) AS ratio
+    .prepare(`SELECT t.day, SUM(t.up + t.down) AS total, CASE WHEN l.uncounted = 1 THEN 0 ELSE COALESCE(l.traffic_ratio, p.traffic_ratio, rp.traffic_ratio, 1) END AS ratio
        FROM traffic_daily t LEFT JOIN panels p ON p.id = t.panel_id LEFT JOIN removed_panels rp ON rp.id = t.panel_id
        LEFT JOIN lines l ON l.panel_id = t.panel_id AND l.email = t.email AND l.customer_id = t.customer_id
        WHERE t.customer_id = ? AND t.day >= ? GROUP BY t.day, t.panel_id, t.email`)
@@ -109,6 +109,7 @@ function lastDays(days: number, now: number): string[] {
  * 不给 id:每位客户 / 每块面板一行。给了 id:这位客户 / 这块面板名下每个客户端一行(按客户时 id 为 0 = 没归入客户的)。
  * exclude:这些面板上的流量不算(总量、按面板、按客户都不算;按客户时就是客户在这些面板上的线路不算)。只是算的时候跳过,记录不动。
  * customers:只算这些客户的流量(0 = 没归入客户的客户端);按面板时就是每块面板上这几位客户用的。不给或空 = 全部。
+ * 按客户时,设了不计流量的线路不算(按现在的设置);按面板照算,那是面板上实际跑的流量。
  * 行按用量从大到小排。
  */
 export function trafficReport(db: DB, opts: { by: TrafficBy; days: number; id?: number | null; exclude?: number[]; customers?: number[] }, now = Date.now()): TrafficReport {
@@ -119,11 +120,12 @@ export function trafficReport(db: DB, opts: { by: TrafficBy; days: number; id?: 
   const where = id == null ? '' : by === 'panel' ? 'AND t.panel_id = @id' : id === 0 ? 'AND t.customer_id IS NULL' : 'AND t.customer_id = @id';
   const exclude = opts.exclude?.length ? 'AND t.panel_id NOT IN (SELECT value FROM json_each(@exclude))' : '';
   const only = opts.customers?.length ? 'AND COALESCE(t.customer_id, 0) IN (SELECT value FROM json_each(@customers))' : '';
+  const counted = by === 'customer' ? 'AND NOT EXISTS (SELECT 1 FROM lines l WHERE l.panel_id = t.panel_id AND l.email = t.email AND l.customer_id = t.customer_id AND l.uncounted = 1)' : '';
   const data = db
     .prepare(
       `SELECT t.day, t.panel_id, t.email, t.customer_id, t.up, t.down, p.name AS panel_name, rp.name AS removed_name, c.name AS customer_name
        FROM traffic_daily t LEFT JOIN panels p ON p.id = t.panel_id LEFT JOIN removed_panels rp ON rp.id = t.panel_id LEFT JOIN customers c ON c.id = t.customer_id
-       WHERE t.day >= @from ${where} ${exclude} ${only}`,
+       WHERE t.day >= @from ${where} ${exclude} ${only} ${counted}`,
     )
     .all({ from: days[0], id, exclude: JSON.stringify(opts.exclude ?? []), customers: JSON.stringify(opts.customers ?? []) }) as { day: string; panel_id: number; email: string; customer_id: number | null; up: number; down: number; panel_name: string | null; removed_name: string | null; customer_name: string | null }[];
 

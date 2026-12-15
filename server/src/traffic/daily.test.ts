@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addLine, createCustomer, deleteCustomer, deleteLine, setLineRatio } from '../customers/repo';
+import { addLine, createCustomer, deleteCustomer, deleteLine, setLineRatio, setLineUncounted } from '../customers/repo';
 import { updatePanel } from '../panels/repo';
 import { addPanel, memoryDb } from '../testUtil';
 import { dailyBilled, pruneTraffic, recordTraffic, trafficReport, TRAFFIC_KEEP_DAYS } from './daily';
@@ -137,4 +137,25 @@ test('每天计费用量:线路自己设了倍率按它算,没设的按面板;�
   assert.equal(dailyBilled(db, c, 1, T + 2).bytes[0], 100 + 40);
   deleteLine(db, own.id);
   assert.equal(dailyBilled(db, c, 1, T + 2).bytes[0], 400 + 40);
+});
+
+test('不计流量的线路:流量页按客户不算它(展开也不列),按面板照算;每天用量按 0 算', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'p');
+  const c = createCustomer(db, { name: '小王' });
+  const free = addLine(db, { customer_id: c, kind: 'direct', panel_id: p.id, inbound_id: 1, inbound_remark: '', protocol: 'vless', email: 'free' });
+  addLine(db, { customer_id: c, kind: 'direct', panel_id: p.id, inbound_id: 1, inbound_remark: '', protocol: 'vless', email: 'paid' });
+  recordTraffic(db, p.id, [{ email: 'free', up: 0, down: 0 }, { email: 'paid', up: 0, down: 0 }], T);
+  recordTraffic(db, p.id, [{ email: 'free', up: 100, down: 900 }, { email: 'paid', up: 10, down: 20 }], T + 60_000);
+  setLineUncounted(db, free.id, true);
+
+  const byCustomer = trafficReport(db, { by: 'customer', days: 1 }, T + 120_000);
+  assert.deepEqual([byCustomer.rows.map((r) => [r.name, r.up + r.down]), byCustomer.total], [[['小王', 30]], { up: [10], down: [20] }]);
+  assert.deepEqual(trafficReport(db, { by: 'customer', days: 1, id: c }, T + 120_000).rows.map((r) => r.name), ['p · paid']);
+  assert.deepEqual(trafficReport(db, { by: 'panel', days: 1 }, T + 120_000).rows.map((r) => [r.name, r.up + r.down]), [['p', 1030]]);
+  assert.deepEqual(dailyBilled(db, c, 1, T + 120_000).bytes, [30]);
+
+  setLineUncounted(db, free.id, false);
+  assert.deepEqual(trafficReport(db, { by: 'customer', days: 1 }, T + 120_000).rows.map((r) => r.up + r.down), [1030]);
+  assert.deepEqual(dailyBilled(db, c, 1, T + 120_000).bytes, [1030]);
 });

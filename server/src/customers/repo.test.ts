@@ -22,6 +22,7 @@ import {
   previewPanelRatio,
   resetSubToken,
   setLineRatio,
+  setLineUncounted,
   touchSubFetch,
   updateCustomer,
   updateLineStats,
@@ -277,6 +278,40 @@ test('线路自己的倍率:设了按它算,没设跟着面板;改面板倍率�
   setLineRatio(db, follow.id, null);
   assert.deepEqual([getLine(db, follow.id)!.traffic_ratio, getLine(db, follow.id)!.ratio], [null, 3]);
   assert.throws(() => setLineRatio(db, 999, 2), /线路不存在/);
+});
+
+test('线路不计流量:倍率按 0 算,不进已用和额度(实际流量照算);改面板倍率、预览都不算它;单独设的倍率留着,恢复后接着用;删掉按 0 结转', () => {
+  const db = memoryDb();
+  const p = addPanel(db, 'p');
+  updatePanel(db, p.id, { traffic_ratio: 2 });
+  const c = createCustomer(db, { name: 'a', quota_bytes: 500 });
+  const free = line(db, c, p.id, 'free');
+  const paid = line(db, c, p.id, 'paid');
+  updateLineStats(db, free.id, { up: 100, down: 300, enable: true, last_online: 0 });
+  updateLineStats(db, paid.id, { up: 10, down: 20, enable: true, last_online: 0 });
+  let v = getCustomer(db, c)!;
+  assert.deepEqual([v.used, v.state], [860, 'over_quota']);
+
+  setLineUncounted(db, free.id, true);
+  v = getCustomer(db, c)!;
+  assert.deepEqual(v.lines.map((l) => [l.email, l.uncounted, l.ratio, l.used_up, l.used_down]), [['free', true, 0, 0, 0], ['paid', false, 2, 20, 40]]);
+  assert.deepEqual([v.used, v.actual_used, v.state], [60, 430, 'active']);
+  assert.equal(userinfoHeader(v), 'upload=20; download=40; total=500; expire=0');
+
+  // 改面板倍率:不计流量的那条不变,预览也不算它
+  assert.deepEqual(previewPanelRatio(db, p.id, 3).map((r) => [r.used_before, r.used_after]), [[60, 90]]);
+  // 单独设倍率:不计流量时还是 0;恢复计流量后按设的算
+  setLineRatio(db, free.id, 0.5);
+  assert.equal(getLine(db, free.id)!.ratio, 0);
+  setLineUncounted(db, free.id, false);
+  assert.deepEqual([getLine(db, free.id)!.ratio, getCustomer(db, c)!.used], [0.5, 200 + 60]);
+
+  // 删掉不计流量的线路:实际流量结转,计费的按 0,已用不变
+  setLineUncounted(db, free.id, true);
+  deleteLine(db, free.id);
+  v = getCustomer(db, c)!;
+  assert.deepEqual([v.used, v.actual_used, v.carried_used_up, v.carried_used_down, v.carried_up, v.carried_down], [60, 430, 0, 0, 100, 300]);
+  assert.throws(() => setLineUncounted(db, 999, true), /线路不存在/);
 });
 
 test('删线路 / 强制删面板:线路本期用掉的流量结转到客户身上,已用不变(计费用量按删时那块面板的倍率折好存下);线路计数在面板上清零也照样结转', () => {
