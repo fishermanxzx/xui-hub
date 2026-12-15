@@ -296,7 +296,7 @@ export function describe(db: DB, action: string, b: Before, req: { body?: any; q
   switch (action) {
     // ---------- 客户 ----------
     case 'POST /customers': {
-      const parts = [body.quota_bytes ? `额度 ${gb(Number(body.quota_bytes))}` : '', body.expire_at ? `到期 ${date(Number(body.expire_at))}` : '', body.monthly_fee != null && body.monthly_fee !== '' ? `月费 ${body.monthly_fee}` : ''].filter(Boolean);
+      const parts = [body.quota_bytes ? `额度 ${gb(Number(body.quota_bytes))}` : '', body.expire_at ? `到期 ${date(Number(body.expire_at))}` : '', body.monthly_fee != null && body.monthly_fee !== '' ? `月费 ${body.monthly_fee}${result?.payment ? '(记了一笔收款)' : ''}` : ''].filter(Boolean);
       return S(`新建客户「${result?.name ?? body.name ?? ''}」${parts.length ? `:${parts.join(';')}` : ''}`, typeof result?.id === 'number' ? result.id : null);
     }
     case 'PATCH /customers/:id': {

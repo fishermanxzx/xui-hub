@@ -96,8 +96,8 @@ test('续费记录:按月续 + 记收款,单独记收款,列出 / 删除;客户�
     const end = new Date();
     end.setHours(23, 59, 59, 999);
     end.setDate(end.getDate() + 5);
-    const c = (await call('POST', '/customers', { name: '张三', expire_at: end.getTime(), monthly_fee: 30 })).body;
-    assert.equal(c.last_payment, null);
+    const c = (await call('POST', '/customers', { name: '张三', expire_at: end.getTime() })).body;
+    assert.deepEqual([c.last_payment, c.payment], [null, null]);
 
     const r = (await call('POST', `/customers/${c.id}/renew`, { months: 1, amount: 30, note: '支付宝', paid_at: 1_700_000_000_000 })).body;
     const next = new Date(end);
@@ -133,6 +133,25 @@ test('续费记录:按月续 + 记收款,单独记收款,列出 / 删除;客户�
       assert.equal((await call('POST', `/customers/${c.id}/renew`, bad)).status, 400, JSON.stringify(bad));
     assert.equal((await call('GET', '/payments?from=abc')).status, 400);
     assert.equal((await call('POST', '/customers/999/renew', { months: 1 })).status, 400);
+  } finally {
+    await close();
+  }
+});
+
+test('新建客户填了月费:顺带记一笔收款(金额 = 月费,备注「新开」);没填 / 填 0 不记;写错的不建客户也不记', async () => {
+  const db = memoryDb();
+  const { call, close } = await serve(db);
+  try {
+    const c = (await call('POST', '/customers', { name: '张三', expire_at: 1_900_000_000_000, monthly_fee: 30 })).body;
+    assert.deepEqual([c.payment.customer_id, c.payment.amount, c.payment.months, c.payment.days, c.payment.expire_before, c.payment.expire_after, c.payment.note], [c.id, 30, 0, 0, c.expire_at, c.expire_at, '新开']);
+    assert.equal(c.last_payment.amount, 30);
+    assert.deepEqual((await call('GET', `/customers/${c.id}/payments`)).body.map((x: any) => x.id), [c.payment.id]);
+
+    assert.equal((await call('POST', '/customers', { name: '李四' })).body.payment, null);
+    assert.equal((await call('POST', '/customers', { name: '王五', monthly_fee: 0 })).body.payment, null);
+    assert.equal((await call('POST', '/customers', { name: '赵六', monthly_fee: -1 })).status, 400);
+    assert.deepEqual((await call('GET', '/payments')).body.map((x: any) => x.customer_name), ['张三']);
+    assert.deepEqual((await call('GET', '/customers')).body.map((x: any) => x.name).sort(), ['张三', '李四', '王五'].sort());
   } finally {
     await close();
   }
