@@ -724,6 +724,39 @@ test('geo 库:按面板的库浏览分类、条目和核对写法;写错的分�
   }
 });
 
+test('线路不计流量:超额停掉的马上恢复,恢复计流量又超了马上停;记操作日志;不是 true / false 报 400', async () => {
+  const db = memoryDb();
+  const hk = addPanel(db, 'hk', 'https://1.1.1.1:2053/p');
+  const data = { hk: panel() };
+  const { call, close } = await serve(db, data);
+  try {
+    const c = (await call('POST', '/customers', { name: '王五', quota_bytes: 1000 })).body;
+    const lid = (await call('POST', `/customers/${c.id}/lines`, { kind: 'direct', panel_id: hk.id, inbound: { id: 7 } })).body.line.id;
+    data.hk.clients[0].traffic = { up: 100, down: 1100 };
+    await call('POST', '/sync');
+    assert.equal((await call('GET', '/customers')).body[0].state, 'over_quota');
+
+    const off = (await call('PATCH', `/customers/${c.id}/lines/${lid}`, { uncounted: true })).body;
+    assert.deepEqual([off.uncounted, off.ratio, off.used_up + off.used_down, off.ops.map((o: any) => [o.action, o.ok])], [true, 0, 0, [['enable', true]]]);
+    let v = (await call('GET', '/customers')).body[0];
+    assert.deepEqual([v.used, v.actual_used, v.state, v.lines[0].enable], [0, 1200, 'active', true]);
+    assert.match(listOpLog(db).rows[0].summary, /不计流量\(本期已用已重算\)$/);
+    // 再设一次:没变,不去动客户端
+    assert.deepEqual((await call('PATCH', `/customers/${c.id}/lines/${lid}`, { uncounted: true })).body.ops, []);
+
+    const on = (await call('PATCH', `/customers/${c.id}/lines/${lid}`, { uncounted: false })).body;
+    assert.deepEqual([on.uncounted, on.ratio, on.ops.map((o: any) => o.action)], [false, 1, ['disable']]);
+    v = (await call('GET', '/customers')).body[0];
+    assert.deepEqual([v.used, v.state], [1200, 'over_quota']);
+    assert.match(listOpLog(db).rows[0].summary, /恢复计流量\(本期已用已重算\)$/);
+
+    const bad = await call('PATCH', `/customers/${c.id}/lines/${lid}`, { uncounted: 'yes' });
+    assert.deepEqual([bad.status, bad.body.error], [400, 'uncounted 要是 true(不计流量)或 false']);
+  } finally {
+    await close();
+  }
+});
+
 test('客户已用:面板倍率算进额度;删线路后它的流量留在已用里;调整已用超了额度马上停用;改面板倍率前能预览谁会超额', async () => {
   const db = memoryDb();
   const hk = addPanel(db, 'hk', 'https://1.1.1.1:2053/p');

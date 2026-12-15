@@ -198,6 +198,18 @@ test('迁移 39:客户加上暂停时间,老客户都是没暂停(0)', () => {
   old.pragma(`user_version = ${last}`);
   old.prepare("INSERT INTO customers (id, name, sub_token, created_at, updated_at) VALUES (1, 'x', 'tok1', 0, 0)").run();
   old.exec(MIGRATIONS[last]);
-  assert.equal(MIGRATIONS.length, 39);
   assert.deepEqual(old.prepare('SELECT paused_at FROM customers').get(), { paused_at: 0 });
+});
+
+test('迁移 40:线路加上不计流量,老线路都是计流量(0)', () => {
+  const old = new Database(':memory:');
+  const last = 39; // 迁移 40 在数组里是第 39 个
+  for (let i = 0; i < last; i++) old.exec(MIGRATIONS[i]);
+  old.pragma(`user_version = ${last}`);
+  old.prepare("INSERT INTO customers (id, name, sub_token, created_at, updated_at) VALUES (1, 'x', 'tok1', 0, 0)").run();
+  old.prepare("INSERT INTO panels (id, name, base_url, token, created_at) VALUES (1, 'p', 'https://p.example:2053/x', 't', 0)").run();
+  old.prepare("INSERT INTO lines (id, customer_id, kind, panel_id, inbound_id, inbound_remark, protocol, email, created_at) VALUES (1, 1, 'direct', 1, 1, '', 'vless', 'e', 0)").run();
+  old.exec(MIGRATIONS[last]);
+  assert.equal(MIGRATIONS.length, 40);
+  assert.deepEqual(old.prepare('SELECT uncounted FROM lines').get(), { uncounted: 0 });
 });

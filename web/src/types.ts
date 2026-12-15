@@ -251,7 +251,9 @@ export interface Line {
   panel_ratio: number;
   /** 线路自己设的流量倍率;null = 跟着面板 */
   traffic_ratio: number | null;
-  /** 实际用的倍率(自己设了用自己的,没设用面板的);本期计费用量 = up / down × 它 */
+  /** 不计流量:这条线路的流量不算进客户的已用和额度(ratio 是 0) */
+  uncounted: boolean;
+  /** 实际用的倍率(不计流量是 0;否则自己设了用自己的,没设用面板的);本期计费用量 = up / down × 它 */
   ratio: number;
   used_up: number;
   used_down: number;

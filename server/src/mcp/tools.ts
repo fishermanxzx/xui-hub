@@ -139,9 +139,10 @@ function customerView(c: any, ctx: ToolContext) {
       exit: l.kind === 'relay' ? l.exit_label || l.exit_panel_name || l.exit_socks_name : null,
       enabled: l.enable,
       used_gb: +((l.up + l.down) / GB).toFixed(2),
-      // 流量倍率:计费用量 = 实际 × 它;ratio_from_panel = 线路没单独设,跟着面板的
+      // 流量倍率:计费用量 = 实际 × 它;ratio_from_panel = 线路没单独设,跟着面板的;uncounted = 不计流量(ratio 是 0)
       ratio: l.ratio,
-      ratio_from_panel: l.traffic_ratio == null ? true : undefined,
+      ratio_from_panel: l.traffic_ratio == null && !l.uncounted ? true : undefined,
+      uncounted: l.uncounted ? true : undefined,
     })),
   };
 }
@@ -545,7 +546,27 @@ export const TOOLS: ToolDef[] = [
     annotations: { destructiveHint: false, idempotentHint: true },
     run: async (a, ctx) => {
       const l = await call(ctx, 'PATCH', `/customers/${Number(a.customer_id)}/lines/${Number(a.line_id)}`, { traffic_ratio: a.ratio ?? null });
-      return { line_id: l.id, ratio: l.ratio, ratio_from_panel: l.traffic_ratio == null, used_gb: +((l.used_up + l.used_down) / GB).toFixed(2), ops: l.ops };
+      return { line_id: l.id, ratio: l.ratio, ratio_from_panel: l.traffic_ratio == null, uncounted: l.uncounted, used_gb: +((l.used_up + l.used_down) / GB).toFixed(2), ops: l.ops };
+    },
+  },
+  {
+    name: 'set_line_uncounted',
+    title: '线路不计流量',
+    description:
+      '设一条线路不计流量:它的流量不算进客户的已用(额度、超额停用、订阅里显示的已用、流量页按客户统计都不算它),实际流量照记;false = 恢复计流量。' +
+      '改完这位客户本期已用当场重算,超了额度会马上停用、回到额度内会马上恢复;已经结转的(删掉的线路等)不重算。',
+    inputSchema: obj(
+      {
+        customer_id: customerId,
+        line_id: int('线路 id', { minimum: 1 }),
+        uncounted: { type: 'boolean', description: 'true = 不计流量,false = 恢复计流量' },
+      },
+      ['customer_id', 'line_id', 'uncounted'],
+    ),
+    annotations: { destructiveHint: false, idempotentHint: true },
+    run: async (a, ctx) => {
+      const l = await call(ctx, 'PATCH', `/customers/${Number(a.customer_id)}/lines/${Number(a.line_id)}`, { uncounted: a.uncounted === true });
+      return { line_id: l.id, uncounted: l.uncounted, ratio: l.ratio, used_gb: +((l.used_up + l.used_down) / GB).toFixed(2), ops: l.ops };
     },
   },
   {

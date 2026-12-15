@@ -321,6 +321,19 @@ async function setPaused(c: Customer, paused: boolean) {
   }
 }
 
+/** 线路不计流量 / 恢复计流量:这位客户的已用当场重算,超额 / 回到额度内马上停用 / 恢复 */
+async function setUncounted(l: Line, uncounted: boolean) {
+  try {
+    const { ops } = await api.setLineUncounted(l.customer_id, l.id, uncounted);
+    const head = uncounted ? t('customers.uncountedDone') : t('customers.countedDone');
+    const note = opsNote(ops);
+    toast(note ? `${head}; ${note}` : head, ops.some((o) => !o.ok) ? 'err' : 'ok');
+    await load();
+  } catch (e) {
+    toastError(e);
+  }
+}
+
 async function resetUsage(c: Customer) {
   if (!confirm(t('customers.confirmReset', { name: c.name, n: c.lines.length }))) return;
   try {
@@ -1117,7 +1130,8 @@ const lineMenu = (c: Customer, l: Line): MenuItem[] => [
   { label: l.rules?.length ? t('customers.rulesCount', { n: l.rules.length }) : t('customers.rules'), run: () => openRules(l) },
   { label: t('customers.changeExit'), run: () => (exitFor.value = { customer: c, lines: [l] }) },
   { label: t('customers.rename'), run: () => openRename(l) },
-  { label: l.traffic_ratio == null ? t('customers.lineRatio') : t('customers.lineRatioSet', { v: l.traffic_ratio }), run: () => openRatio(c, l) },
+  { label: l.traffic_ratio == null ? t('customers.lineRatio') : t('customers.lineRatioSet', { v: l.traffic_ratio }), run: () => openRatio(c, l), disabled: l.uncounted },
+  { label: l.uncounted ? t('customers.countLine') : t('customers.uncountLine'), run: () => setUncounted(l, !l.uncounted) },
   { label: t('customers.deleteLine'), run: () => removeLine(l), danger: true, divide: true },
 ];
 
@@ -1296,7 +1310,8 @@ function exitText(l: Line): string {
           </span>
           <span class="stat small">
             <span class="figure-ish">{{ fmtBytes(l.up + l.down) }}</span>
-            <span v-if="l.ratio !== 1 || l.traffic_ratio != null" class="ratio" :class="{ own: l.traffic_ratio != null }" :title="l.traffic_ratio != null ? t('customers.lineOwnRatioHint', { v: l.ratio, panel: l.panel_ratio }) : t('customers.lineRatioHint', { v: l.ratio })">{{ t('customers.lineBilled', { v: l.ratio, used: fmtBytes(l.used_up + l.used_down) }) }}</span>
+            <span v-if="l.uncounted" class="ratio uncounted" :title="t('customers.lineUncountedHint')">{{ t('customers.lineUncounted') }}</span>
+            <span v-else-if="l.ratio !== 1 || l.traffic_ratio != null" class="ratio" :class="{ own: l.traffic_ratio != null }" :title="l.traffic_ratio != null ? t('customers.lineOwnRatioHint', { v: l.ratio, panel: l.panel_ratio }) : t('customers.lineRatioHint', { v: l.ratio })">{{ t('customers.lineBilled', { v: l.ratio, used: fmtBytes(l.used_up + l.used_down) }) }}</span>
             <span class="muted">{{ t('customers.lineOnline', { ago: fmtAgo(l.last_online, '—') }) }}</span>
             <span v-if="!l.enable" class="badge err" :title="l.auto_disabled ? t('customers.autoDisabledHint') : t('customers.panelDisabledHint')">{{ l.auto_disabled ? t('customers.autoDisabled') : t('customers.panelDisabled') }}</span>
             <button v-if="!l.enable && c.state === 'active'" type="button" class="link small turn-on" :disabled="enabling === l.id" :title="t('customers.enableLineHint')" @click="enableLine(c, l)">{{ enabling === l.id ? t('customers.enablingLine') : t('customers.enableLine') }}</button>
@@ -2496,6 +2511,10 @@ button.primary.danger-fill:hover:not(:disabled) {
 /* 线路单独设的倍率 */
 .ratio.own {
   font-weight: 600;
+}
+/* 不计流量的线路 */
+.ratio.uncounted {
+  color: var(--ink-soft);
 }
 .ratio-hint {
   margin-top: -8px;

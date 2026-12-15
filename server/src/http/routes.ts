@@ -26,6 +26,7 @@ import {
   resetSubToken,
   setLineName,
   setLineRatio,
+  setLineUncounted,
   updateCustomer,
   type CustomerView,
   type Line,
@@ -803,8 +804,9 @@ export function apiRouter(deps: RouteDeps): Router {
       return withClient(panel, async (client) => ({ links: renameLinks(await client.clientLinks(line.email), lineNodeName(line)) }));
     }),
   );
-  // 改线路的自定义节点名(只改这里,面板上不动;下次拉订阅生效)、线路自己的流量倍率(null = 跟着面板)。
-  // 倍率变了:这位客户的已用当场重算,马上执行一次停用 / 恢复(不等下一轮同步)
+  // 改线路的自定义节点名(只改这里,面板上不动;下次拉订阅生效)、线路自己的流量倍率(null = 跟着面板)、
+  // 不计流量(uncounted:true = 这条线路的流量不算进客户的已用)。
+  // 倍率变了(含不计流量开 / 关):这位客户的已用当场重算,马上执行一次停用 / 恢复(不等下一轮同步)
   r.patch(
     '/customers/:id/lines/:lid',
     wrap(async (req) => {
@@ -812,8 +814,10 @@ export function apiRouter(deps: RouteDeps): Router {
       const body = req.body ?? {};
       const name = body.node_name !== undefined ? validNodeName(body.node_name) : undefined;
       const ratio = body.traffic_ratio !== undefined ? (body.traffic_ratio === null || body.traffic_ratio === '' ? null : validRatio(body.traffic_ratio, '留空 = 跟着面板')) : undefined;
+      if (body.uncounted !== undefined && typeof body.uncounted !== 'boolean') throw new InputError('uncounted 要是 true(不计流量)或 false');
       if (name !== undefined) setLineName(db, line.id, name);
       if (ratio !== undefined) setLineRatio(db, line.id, ratio);
+      if (body.uncounted !== undefined) setLineUncounted(db, line.id, body.uncounted);
       const after = getLine(db, line.id)!;
       const ops = after.ratio !== line.ratio ? await enforceCustomers(db, deps.clientFor, line.customer_id) : [];
       return { ...after, ops };

@@ -370,13 +370,14 @@ export function describe(db: DB, action: string, b: Before, req: { body?: any; q
       const after = b.line && getLine(db, b.line.id);
       // 失败的(或改之前就没读到线路的)按请求里带了什么写
       if (!ok || !b.line || !after) {
-        const what = [...(body.node_name !== undefined ? ['节点名'] : []), ...(body.traffic_ratio !== undefined ? ['流量倍率'] : [])];
+        const what = [...(body.node_name !== undefined ? ['节点名'] : []), ...(body.traffic_ratio !== undefined ? ['流量倍率'] : []), ...(body.uncounted !== undefined ? ['不计流量'] : [])];
         return S(`改${cname}线路${ofLine}的${what.join('、') || '设置'}`);
       }
       const lineRatio = (l: Line) => (l.traffic_ratio == null ? `跟着面板(×${l.panel_ratio})` : `×${l.traffic_ratio}`);
       return changed(`改${cname}线路${ofLine.trimEnd()}`, [
         ...(b.line.node_name !== after.node_name ? [`节点名 ${b.line.node_name || '(默认)'} → ${after.node_name || '(默认)'}`] : []),
-        ...(b.line.traffic_ratio !== after.traffic_ratio ? [`流量倍率 ${lineRatio(b.line)} → ${lineRatio(after)}${b.line.ratio !== after.ratio ? '(本期已用按新倍率重算)' : ''}`] : []),
+        ...(b.line.traffic_ratio !== after.traffic_ratio ? [`流量倍率 ${lineRatio(b.line)} → ${lineRatio(after)}${b.line.ratio !== after.ratio && b.line.uncounted === after.uncounted ? '(本期已用按新倍率重算)' : ''}`] : []),
+        ...(b.line.uncounted !== after.uncounted ? [`${after.uncounted ? '不计流量' : '恢复计流量'}(本期已用已重算)`] : []),
       ]);
     }
     case 'PUT /customers/:id/lines/:lid/rules': {

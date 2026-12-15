@@ -104,7 +104,7 @@ Authorization: Bearer xh_……
 | GET | `/customers/:id/lines/:lineId/panel-rules` | 读面板,列出面板上手配的、点名这条线路的规则(不归 xui-hub 管的),见下 |
 | DELETE | `/customers/:id/lines/:lineId/panel-rules/:key` | 删掉其中一条(只点名这个客户端的才能删);出站没人用了一起删。重启 Xray,读回核对,没成就改回去。返回 `{ rule, line }` |
 | POST | `/customers/:id/lines/:lineId/panel-rules/:key/adopt` | 接管其中一条:换成同样条件和出口、带 `ruleTag` 的出口规则,按原来的顺序存进线路的 `rules`,以后用上面的 PUT 改。重启 Xray,读回核对,没成就改回去。返回 `{ rule, line }` |
-| PATCH | `/customers/:id/lines/:lineId` | 改自定义节点名、线路自己的流量倍率,给了哪个改哪个。请求体:`node_name`(最多 64 个字符,空字符串 = 用面板生成的名字;只改这里,面板上不动)、`traffic_ratio`(0.01-100,两位小数;`null` 或空 = 跟着面板)。倍率变了这位客户的已用当场重算,马上停用 / 恢复他的客户端。返回线路对象,另带 `ops`(停用 / 恢复了哪些客户端) |
+| PATCH | `/customers/:id/lines/:lineId` | 改自定义节点名、线路自己的流量倍率、不计流量,给了哪个改哪个。请求体:`node_name`(最多 64 个字符,空字符串 = 用面板生成的名字;只改这里,面板上不动)、`traffic_ratio`(0.01-100,两位小数;`null` 或空 = 跟着面板)、`uncounted`(`true` = 不计流量:这条线路的流量不算进客户的已用,`false` = 恢复)。倍率或不计流量变了这位客户的已用当场重算,马上停用 / 恢复他的客户端。返回线路对象,另带 `ops`(停用 / 恢复了哪些客户端) |
 | POST | `/customers/:id/lines/:lineId/enable` | 重新启用一条停着的线路(`enable` 为 `false`:在面板上被手动停了,或本系统停了没恢复)。在面板上启用这个客户端,再读一遍这块面板核对;返回线路。客户超额或到期时回 400(启用了也会马上被停,要先续费或加额度,线路会自动恢复);面板上已经没有这个客户端时回 400;本来就启用着的直接返回 |
 | DELETE | `/customers/:id/lines/:lineId` | 删线路(面板上的客户端一起删);面板连不上时加 `?force=1` 只删记录 |
 
@@ -203,7 +203,7 @@ Authorization: Bearer xh_……
 
 面板带 `tags`(标签,字符串数组):新建 / 修改面板时传数组或用逗号 / 空格分开的一串,去掉首尾空白和重复的;每个最多 20 个字、最多 20 个,不能有逗号或换行;不传 = 不改,空数组 = 清空。只用来分组筛选。
 
-面板带 `traffic_ratio`(流量倍率,默认 1,0.01-100,两位小数;写的时候传空 = 1):这块面板上每条线路的计费用量 = 线路实际流量 × 倍率,客户的已用(`used`)是各线路计费用量之和加结转。改倍率后这块面板上的客户本期已用当场按新倍率重算(可能有人立刻超额被停用,改之前用 `ratio-preview` 看一眼);已经结转的部分(删掉的线路等)按结转时的倍率,不重算。线路也可以单独设倍率(`PATCH /customers/:id/lines/:lineId` 的 `traffic_ratio`):设了的按它算,改面板倍率时它不跟着变,`ratio-preview` 也不算它。线路对象里的 `panel_ratio` 是所在面板的倍率,`traffic_ratio` 是线路自己设的(`null` = 跟着面板),`ratio` 是实际用的那个,`used_up` / `used_down` 是这条线路的计费用量。线路上的 `up` / `down` 和 `/traffic` 统计还是实际流量。
+面板带 `traffic_ratio`(流量倍率,默认 1,0.01-100,两位小数;写的时候传空 = 1):这块面板上每条线路的计费用量 = 线路实际流量 × 倍率,客户的已用(`used`)是各线路计费用量之和加结转。改倍率后这块面板上的客户本期已用当场按新倍率重算(可能有人立刻超额被停用,改之前用 `ratio-preview` 看一眼);已经结转的部分(删掉的线路等)按结转时的倍率,不重算。线路也可以单独设倍率(`PATCH /customers/:id/lines/:lineId` 的 `traffic_ratio`):设了的按它算,改面板倍率时它不跟着变,`ratio-preview` 也不算它。线路对象里的 `panel_ratio` 是所在面板的倍率,`traffic_ratio` 是线路自己设的(`null` = 跟着面板),`uncounted` 是不计流量(`true` 时 `ratio` 是 0,这条线路不算进客户的已用,`/traffic` 按客户统计也不算它,按面板照算),`ratio` 是实际用的那个,`used_up` / `used_down` 是这条线路的计费用量。线路上的 `up` / `down` 和 `/traffic` 统计还是实际流量。
 
 面板和 SOCKS 都带 `monthly_cost`(月成本,`null` = 没填)和 `expire_at`(到期时间,毫秒,`0` = 没填),只用来记账和提醒续费,在后台的面板页 / SOCKS 页填写。
 

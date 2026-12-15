@@ -463,6 +463,10 @@ export const MIGRATIONS: string[] = [
   -- 39:暂停客户。paused_at = 暂停的时间(毫秒),0 = 没暂停;暂停期间线路停用、订阅不出节点,恢复后本系统停掉的线路自动启用
   ALTER TABLE customers ADD COLUMN paused_at INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- 40:线路不计流量。1 = 这条线路的流量不算进客户的已用(额度、超额停用、订阅里的已用、流量页按客户都不算),实际流量照记
+  ALTER TABLE lines ADD COLUMN uncounted INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file: string): DB {
