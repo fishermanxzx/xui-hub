@@ -6,6 +6,13 @@ import { downloadBackup, errorText as s3Error, listRemote, remoteEnabled, remote
 import type { DB } from '../db';
 import { createClient, type ClientAdmin } from '../clients/create';
 import { checkAllPanels, checkPanel, type PanelProbe } from '../panels/check';
+import {
+  ConflictError,
+  inspectPanelsVersions,
+  PanelBatchUpgradeManager,
+  summarizeBatchUpgrade,
+  type BatchUpgradeOptions,
+} from '../panels/batchUpgrade';
 import { readPanelDetail, type PanelReader } from '../panels/inbounds';
 import { createPanel, deletePanel, getPanel, InputError, listPanels, setPanelsRatio, toPanelView, updatePanel, validRatio, type Panel } from '../panels/repo';
 import { uninstallPanel } from '../panels/uninstall';
@@ -105,6 +112,8 @@ export interface RouteDeps {
   geoLookup?: GeoLookup;
   /** 内部通道(MCP 工具调的):认请求头里带来的「谁、从哪个 IP」,记操作日志用 */
   trustActorHeader?: boolean;
+  /** 面板批量升级调度参数(测试时缩短轮询间隔用) */
+  batchUpgrade?: BatchUpgradeOptions;
 }
 
 type Handler = (req: Request, res: Response) => unknown;
@@ -140,6 +149,23 @@ export function apiRouter(deps: RouteDeps): Router {
   const authEnabled = deps.adminPassword !== '';
   const keys = sessionKeys(db, deps.adminPassword);
   const limiter = new LoginLimiter();
+  const batchUpgrade = new PanelBatchUpgradeManager(db, deps.clientFor, {
+    ...deps.batchUpgrade,
+    onFinish: (job, meta) => {
+      const done = summarizeBatchUpgrade(job);
+      addOpLog(db, {
+        at: Date.now(),
+        actor: meta.actor,
+        ip: meta.ip,
+        action: 'JOB /panels/batch-upgrade',
+        summary: done.summary,
+        ok: done.ok,
+        error: done.error,
+        customer_id: null,
+      });
+      deps.batchUpgrade?.onFinish?.(job, meta);
+    },
+  });
   const r = Router();
   const loggedIn = (req: Request) => !authEnabled || verifySession(keys.current(), readCookie(req, SESSION_COOKIE));
   const withClient = <T>(panel: Panel, fn: (client: PanelClient) => Promise<T>): Promise<T> => using(deps.clientFor(panel), fn);
@@ -339,6 +365,25 @@ export function apiRouter(deps: RouteDeps): Router {
       const ops = changed.length ? await enforceCustomers(db, deps.clientFor) : [];
       return { ratio, changed: changed.map((p) => p.id), panels: ids.map((id) => view(getPanel(db, id)!)), ops };
     }),
+  );
+  // 批量版本盘点与后台滚动升级(3x-ui 面板升级 / 切换 Xray 内核)
+  r.get('/panels/versions', wrap(() => inspectPanelsVersions(db, deps.clientFor)));
+  r.get('/panels/batch-upgrade', wrap(() => ({ job: batchUpgrade.latest() })));
+  r.post(
+    '/panels/batch-upgrade',
+    wrap((req, res) => ({
+      job: batchUpgrade.start({
+        kind: req.body?.kind,
+        panel_ids: req.body?.panel_ids,
+        version: req.body?.version,
+        actor: String(res.locals.actor ?? '后台'),
+        ip: String(res.locals.ip ?? ''),
+      }),
+    })),
+  );
+  r.post(
+    '/panels/batch-upgrade/:id/cancel',
+    wrap((req) => ({ job: batchUpgrade.cancel(String(req.params.id)) })),
   );
   // 续费:到期日顺延 months / days,填了 amount 就在账本记一笔关联这块面板的支出(见 ledger/renewAsset.ts)
   r.post(
@@ -1106,6 +1151,7 @@ export function apiRouter(deps: RouteDeps): Router {
 
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof InputError) return res.status(400).json({ error: err.message });
+    if (err instanceof ConflictError) return res.status(409).json({ error: err.message });
     // 面板连不上 / 面板 API 报错:不是本服务的问题,也不打堆栈
     if (err instanceof XUIError) return res.status(502).json({ error: err.message });
     console.error(err);

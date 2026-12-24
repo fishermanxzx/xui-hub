@@ -11,6 +11,7 @@ import RoomList from '../components/RoomList.vue';
 import MultiSelect from '../components/MultiSelect.vue';
 import { DUE_FILTERS, HEALTH_FILTERS, USE_FILTERS, matchDue, matchPanel, panelHealth, panelUsers, type PanelFilter } from '../assetQuery';
 import PanelRatioBatch from '../components/PanelRatioBatch.vue';
+import PanelUpgradeBatch from '../components/PanelUpgradeBatch.vue';
 import AccessLogPanels from '../components/AccessLogPanels.vue';
 import Select, { type SelectOption } from '../components/Select.vue';
 import { panelIp } from '../customerQuery';
@@ -18,7 +19,7 @@ import { panelRooms } from '../rooms';
 import { parseCoords, type GlobePoint } from '../geoRegions';
 import { costSummary, dateInputToMs, fmtBytes, fmtCost, msToDateInput } from '../format';
 import { toast, toastError } from '../toast';
-import type { Customer, Panel, PanelInput, UninstallResult } from '../types';
+import type { BatchUpgradeJob, Customer, Panel, PanelInput, UninstallResult } from '../types';
 
 const panels = ref<Panel[]>([]);
 const checking = ref(false);
@@ -219,6 +220,45 @@ async function ratioDone() {
   ratioOpen.value = false;
   await load();
 }
+// ---------- 批量升级面板 / Xray ----------
+const upgradeOpen = ref(false);
+const upgradeJob = ref<BatchUpgradeJob | null>(null);
+const upgradeRunning = computed(() => upgradeJob.value?.status === 'running');
+const upgradeDoneCount = computed(() => (upgradeJob.value?.items ?? []).filter((i) => i.status === 'success' || i.status === 'failed' || i.status === 'skipped').length);
+let upgradeTimer: number | undefined;
+function stopUpgradePoll() {
+  if (upgradeTimer !== undefined) {
+    clearInterval(upgradeTimer);
+    upgradeTimer = undefined;
+  }
+}
+function syncUpgradeJob(job: BatchUpgradeJob | null) {
+  const wasRunning = upgradeJob.value?.status === 'running';
+  upgradeJob.value = job;
+  if (job?.status === 'running') {
+    if (upgradeTimer === undefined) {
+      upgradeTimer = window.setInterval(async () => {
+        try {
+          const { job: latest } = await api.batchUpgradeStatus();
+          syncUpgradeJob(latest);
+        } catch {
+          /* 忽略单次轮询失败 */
+        }
+      }, 3000);
+    }
+  } else {
+    stopUpgradePoll();
+    if (wasRunning && job) void load();
+  }
+}
+async function pollUpgradeOnce() {
+  try {
+    const { job } = await api.batchUpgradeStatus();
+    syncUpgradeJob(job);
+  } catch {
+    /* 忽略 */
+  }
+}
 // ---------- 访问日志 ----------
 const logOpen = ref(false);
 function clearFilters() {
@@ -325,9 +365,13 @@ async function remove(panel: Panel) {
 let timer: number | undefined;
 onMounted(() => {
   void (showGlobe.value ? locate() : load());
+  void pollUpgradeOnce();
   timer = window.setInterval(load, 30_000);
 });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+  clearInterval(timer);
+  stopUpgradePoll();
+});
 </script>
 
 <template>
@@ -351,6 +395,7 @@ onUnmounted(() => clearInterval(timer));
         <button type="button" :class="{ on: view === 'cards' }" :aria-pressed="view === 'cards'" @click="setView('cards')">{{ t('rooms.viewCards') }}</button>
       </span>
       <button :aria-pressed="showGlobe" :disabled="!panels.length" @click="toggleGlobe">{{ showGlobe ? t('globe.hide') : t('globe.show') }}</button>
+      <button :disabled="!panels.length" :title="t('upgradeBatch.title')" :class="{ on: upgradeRunning }" @click="upgradeOpen = true">{{ upgradeRunning ? t('upgradeBatch.buttonRunning', { done: upgradeDoneCount, total: upgradeJob?.items.length ?? 0 }) : t('upgradeBatch.button') }}</button>
       <button :disabled="!panels.length" :title="t('ratioBatch.title')" @click="ratioOpen = true">{{ t('ratioBatch.button') }}</button>
       <button :disabled="!panels.length" @click="logOpen = true">{{ t('accessLog.title') }}</button>
       <button :disabled="checking || !panels.length" @click="checkAll">{{ checking ? t('panels.checking') : t('panels.checkAll') }}</button>
@@ -402,6 +447,10 @@ onUnmounted(() => clearInterval(timer));
   </div>
   <div v-if="!panels.length" class="empty sheet">{{ t('panels.empty') }}</div>
   <div v-else-if="!shownPanels.length" class="empty sheet">{{ t('filter.noMatch') }}</div>
+
+  <Modal v-if="upgradeOpen" :title="t('upgradeBatch.title')" @close="upgradeOpen = false">
+    <PanelUpgradeBatch :panels="panels" :initial="filtering ? shownPanels.map((p) => p.id) : []" @job="syncUpgradeJob" @done="load" />
+  </Modal>
 
   <Modal v-if="ratioOpen" :title="t('ratioBatch.title')" @close="ratioOpen = false">
     <!-- 有筛选时默认勾上筛出来的面板 -->

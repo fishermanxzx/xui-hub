@@ -63,6 +63,47 @@ export interface UpdateStatus {
   exitCode: number;
 }
 
+export interface BatchPanelVersionItem {
+  panel_id: number;
+  panel_name: string;
+  panel: { current: string; latest: string | null; update_available: boolean; channel: string | null } | null;
+  xray: { current: string; state: string; error: string; available: string[] } | null;
+  error: string;
+}
+
+export interface BatchVersionsResult {
+  items: BatchPanelVersionItem[];
+  xray_versions: string[];
+}
+
+export type BatchUpgradeKind = 'panel' | 'xray';
+export type BatchUpgradeItemStatus = 'pending' | 'running' | 'restarting' | 'success' | 'failed' | 'skipped';
+
+export interface BatchUpgradeItem {
+  panel_id: number;
+  panel_name: string;
+  status: BatchUpgradeItemStatus;
+  before_version: string;
+  after_version: string;
+  run_id?: string;
+  error: string;
+  started_at: number | null;
+  finished_at: number | null;
+}
+
+export interface BatchUpgradeJob {
+  id: string;
+  kind: BatchUpgradeKind;
+  target_version: string;
+  status: 'running' | 'done';
+  cancelled: boolean;
+  concurrency: number;
+  created_at: number;
+  finished_at: number | null;
+  actor: string;
+  items: BatchUpgradeItem[];
+}
+
 export interface PanelInput {
   name?: string;
   base_url?: string;
