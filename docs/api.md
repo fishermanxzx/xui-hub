@@ -174,6 +174,10 @@ Authorization: Bearer xh_……
 | GET | `/panels/:id/ratio-preview?ratio=1.2` | 面板改成这个倍率之后,上面各位客户的已用会变成多少、谁会超额,只算不改:`ratio_before`、`ratio`、`customers`(每位 `id`、`name`、`quota_bytes`、`used_before`、`used_after`、`over_before`、`over_after`)、`over_after`(改完会从没超额变成超额的人数) |
 | POST | `/panels/ratio-preview` | 几块面板一起改成同一个倍率后的预览,只算不改。请求体 `panel_ids`(面板 id 数组)、`ratio`;返回 `ratio`、`panels`(每块 `id`、`name`、`ratio_before`)、`customers`、`over_after`(同上,几块一起算) |
 | POST | `/panels/batch-ratio` | 批量改流量倍率:`panel_ids` 这几块面板的倍率一起改成 `ratio`(一个事务,有一块不存在就都不改),上面客户的已用当场重算,再执行一次停用 / 恢复。返回 `ratio`、`changed`(倍率真的变了的面板 id;都已经是这个倍率时为空,也不动客户端)、`panels`(改完的面板)、`ops`(停用 / 恢复了哪些客户端) |
+| GET | `/panels/versions` | 并发盘点所有面板的 3x-ui 版本、可升级状态及 Xray 当前 / 可选版本。返回 `items`(每块面板的 `panel`、`xray`、`error`,单台离线不影响其他面板)和汇总的 `xray_versions`(去重、新的在前) |
+| GET | `/panels/batch-upgrade` | 查询当前正在执行或最近一次完成的后台批量升级任务(`{ "job": … }` 或 `null`) |
+| POST | `/panels/batch-upgrade` | 发起后台滚动批量升级任务(默认并发 2,关闭页面不影响执行;已有任务在跑时返回 409)。请求体:`kind`(`panel` 升级 3x-ui 或 `xray` 切换 Xray 内核)、`panel_ids`(面板 id 数组)、`version`(`kind` 为 `xray` 时必填,如 `v25.3.0`)。切换 Xray 时已是目标版本且运行中的面板自动跳过;全部完成后自动刷新面板状态并记操作日志汇总 |
+| POST | `/panels/batch-upgrade/:id/cancel` | 中止指定批量升级任务中尚未开始的面板(标为 `skipped`);已经开始升级的面板照常等到收尾 |
 | GET | `/panels/:id/inbounds` | 面板上的入站和客户端 |
 | GET | `/panels/:id/geodata/files` | 面板 Xray 目录里的 geo 库:`files` 每项有 `name`、`kind`(`site` 域名库 / `ip` IP 库)、`size`、`modifiedAt`、`categories`、`error`(解析不了时)。面板低于 3x-ui 3.7.0 时返回 `{ "supported": false }`,下面三个也一样 |
 | GET | `/panels/:id/geodata/categories?file=geosite.dat` | 一个库的全部分类:`items` 每项有 `code`、`entries`(条数)、`attributes`(如 `ads`、`cn`) |

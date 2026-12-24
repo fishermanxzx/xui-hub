@@ -1,4 +1,4 @@
-import type { UninstallResult, AssetRenewal, AssetRenewInput, PanelRule, EntryInput, LedgerEntry, OpLog, Payment, RenewInput, RemoteBackups, RemoteResult, UpdateInfo, TrafficBy, TrafficReport, ApiToken, BackupInfo, OAuthGrant, ClientProtocol, CreatedClient, Customer, CustomerInput, EnforceOp, ImportResult, Line, OpenedLine, OpenLineInput, Panel, PanelDetail, PanelInput, PanelVersions, RatioPreview, BatchRatioPreview, Settings, Socks, SocksInput, SubDevice, SubFetch, SubTemplate, UpdateStatus, Visit, LineRule, GeoCategory, GeoEntry, GeoFile, GeoIssue, GeoKind, LineExitTarget } from './types';
+import type { UninstallResult, AssetRenewal, AssetRenewInput, PanelRule, EntryInput, LedgerEntry, OpLog, Payment, RenewInput, RemoteBackups, RemoteResult, UpdateInfo, TrafficBy, TrafficReport, ApiToken, BackupInfo, OAuthGrant, ClientProtocol, CreatedClient, Customer, CustomerInput, EnforceOp, ImportResult, Line, OpenedLine, OpenLineInput, Panel, PanelDetail, PanelInput, PanelVersions, RatioPreview, BatchRatioPreview, BatchUpgradeJob, BatchUpgradeKind, BatchVersionsResult, Settings, Socks, SocksInput, SubDevice, SubFetch, SubTemplate, UpdateStatus, Visit, LineRule, GeoCategory, GeoEntry, GeoFile, GeoIssue, GeoKind, LineExitTarget } from './types';
 import { locale } from './i18n';
 
 let onUnauthorized: (() => void) | null = null;
@@ -94,6 +94,15 @@ export const api = {
   /** 让面板升级自己;之后轮询 updateStatus */
   upgradePanel: (id: number) => call<{ run_id: string }>('POST', `/api/panels/${id}/update`),
   updateStatus: (id: number) => call<UpdateStatus>('GET', `/api/panels/${id}/update-status`),
+  /** 批量盘点所有面板的 3x-ui 与 Xray 版本 */
+  panelsVersions: () => call<BatchVersionsResult>('GET', '/api/panels/versions'),
+  /** 查当前 / 最近一次后台批量升级任务 */
+  batchUpgradeStatus: () => call<{ job: BatchUpgradeJob | null }>('GET', '/api/panels/batch-upgrade'),
+  /** 启动后台批量升级(panel = 3x-ui, xray = 切换 Xray 内核) */
+  startBatchUpgrade: (body: { kind: BatchUpgradeKind; panel_ids: number[]; version?: string }) =>
+    call<{ job: BatchUpgradeJob }>('POST', '/api/panels/batch-upgrade', body),
+  /** 中止尚未开始的面板(进行中的会等到收尾) */
+  cancelBatchUpgrade: (id: string) => call<{ job: BatchUpgradeJob }>('POST', `/api/panels/batch-upgrade/${encodeURIComponent(id)}/cancel`),
 
   createClient: (panelId: number, name: string, protocol: ClientProtocol) =>
     call<CreatedClient>('POST', `/api/panels/${panelId}/clients`, { name, protocol }),

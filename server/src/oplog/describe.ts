@@ -125,7 +125,7 @@ export function snapshot(db: DB, path: string, body: unknown): Before {
       break;
     case 'panels':
       if (id(1)) b.panel = getPanel(db, id(1));
-      if (segs[1] === 'batch-ratio' && Array.isArray((body as any)?.panel_ids)) b.panels = (body as any).panel_ids.slice(0, 1000).flatMap((x: unknown) => getPanel(db, Number(x)) ?? []);
+      if ((segs[1] === 'batch-ratio' || segs[1] === 'batch-upgrade') && Array.isArray((body as any)?.panel_ids)) b.panels = (body as any).panel_ids.slice(0, 1000).flatMap((x: unknown) => getPanel(db, Number(x)) ?? []);
       if (b.panel && segs[2] === 'clients' && segs[3]) {
         b.line = lineByEmail(db, b.panel.id, segs[3]);
         if (b.line) b.customer = getCustomer(db, b.line.customer_id);
@@ -453,6 +453,15 @@ export function describe(db: DB, action: string, b: Before, req: { body?: any; q
       if (ok && Array.isArray(result?.changed) && !result.changed.length) return null;
       return S(`批量改流量倍率 → ${to}:${was.slice(0, 8).join('、')}${list.length > 8 ? ` 等 ${list.length} 块` : ''}`, null);
     }
+    case 'POST /panels/batch-upgrade': {
+      const list = b.panels ?? [];
+      const names = list.slice(0, 8).map((p) => `「${p.name}」`).join('、');
+      const more = list.length > 8 ? ` 等 ${list.length} 块` : '';
+      const head = body.kind === 'xray' ? `发起批量切换 Xray → ${body.version ?? ''}` : '发起批量升级面板 3x-ui';
+      return S(`${head}:${names}${more}`, null);
+    }
+    case 'POST /panels/batch-upgrade/:id/cancel':
+      return S('中止剩余面板批量升级任务', null);
     case 'DELETE /panels/:id':
       return S(`删除面板${pname}${req.query?.force === '1' ? '(连同上面的线路记录)' : ''}`, null);
     case 'POST /panels/:id/uninstall': {
