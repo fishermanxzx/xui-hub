@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSocks } from '../socks/repo';
 import { memoryDb } from '../testUtil';
-import { editXray, ensureOutbound, parseExitSocksId, prepareExit, removeRoutes, routeUserToExit, setUserRules, unrouteUser } from './relay';
+import { editXray, ensureOutbound, parseExitSocksId, prepareExit, removeRoutes, routeUserToExit, serverOf, setUserRules, unrouteUser, userExit } from './relay';
 
 const socksOut = (tag: string, address: string, port: number, user?: string, pass?: string) => ({
   tag,
@@ -10,14 +10,36 @@ const socksOut = (tag: string, address: string, port: number, user?: string, pas
   settings: { servers: [{ address, port, ...(user ? { users: [{ user, pass }] } : {}) }] },
 });
 
-test('出站:地址、端口、账号都一致才复用,否则新加一个不重名的 socks 出站', () => {
-  const xray: any = { outbounds: [{ tag: 'direct', protocol: 'freedom' }, socksOut('socks-1.2.3.4-1080', '1.2.3.4', 1080, 'u', 'p')] };
+const flatSocksOut = (tag: string, address: string, port: number, user?: string, pass?: string) => ({
+  tag,
+  protocol: 'socks',
+  settings: { address, port, ...(user || pass ? { user: user ?? '', pass: pass ?? '' } : {}) },
+});
+
+test('出站:地址、端口、账号都一致才复用,否则新加一个不重名的 socks 出站(兼容旧版 servers 与新版扁平 settings,新建用扁平格式)', () => {
+  const xray: any = {
+    outbounds: [
+      { tag: 'direct', protocol: 'freedom' },
+      socksOut('socks-1.2.3.4-1080', '1.2.3.4', 1080, 'u', 'p'),
+      flatSocksOut('socks-2.2.2.2-1080', '2.2.2.2', 1080, 'u2', 'p2'),
+      flatSocksOut('socks-3.3.3.3-1080', '3.3.3.3', 1080),
+    ],
+  };
   assert.equal(ensureOutbound(xray, { address: '1.2.3.4', port: 1080, user: 'u', pass: 'p' }), 'socks-1.2.3.4-1080');
+  assert.equal(ensureOutbound(xray, { address: '2.2.2.2', port: 1080, user: 'u2', pass: 'p2' }), 'socks-2.2.2.2-1080');
+  assert.equal(ensureOutbound(xray, { address: '3.3.3.3', port: 1080, user: '', pass: '' }), 'socks-3.3.3.3-1080');
   assert.equal(ensureOutbound(xray, { address: '1.2.3.4', port: 1080, user: 'u', pass: 'other' }), 'socks-1.2.3.4-1080-2');
-  assert.equal(xray.outbounds.length, 3);
-  assert.deepEqual(xray.outbounds[2].settings.servers[0], { address: '1.2.3.4', port: 1080, users: [{ user: 'u', pass: 'other' }] });
+  assert.equal(xray.outbounds.length, 5);
+  assert.deepEqual(xray.outbounds[4].settings, { address: '1.2.3.4', port: 1080, user: 'u', pass: 'other' });
   assert.equal(ensureOutbound(xray, { address: '5.5.5.5', port: 1, user: '', pass: '' }), 'socks-5.5.5.5-1');
-  assert.deepEqual(xray.outbounds[3].settings.servers[0].users, []);
+  assert.deepEqual(xray.outbounds[5].settings, { address: '5.5.5.5', port: 1 });
+  assert.deepEqual(serverOf(xray.outbounds[1]), { address: '1.2.3.4', port: 1080, user: 'u', pass: 'p' });
+  assert.deepEqual(serverOf(xray.outbounds[2]), { address: '2.2.2.2', port: 1080, user: 'u2', pass: 'p2' });
+  assert.deepEqual(serverOf(xray.outbounds[3]), { address: '3.3.3.3', port: 1080, user: '', pass: '' });
+  assert.deepEqual(
+    userExit({ outbounds: xray.outbounds, routing: { rules: [{ type: 'field', inboundTag: ['in-443'], user: ['alice'], outboundTag: 'socks-2.2.2.2-1080' }] } }, 'in-443', 'alice'),
+    { tag: 'socks-2.2.2.2-1080', server: { address: '2.2.2.2', port: 1080, user: 'u2', pass: 'p2' } },
+  );
 });
 
 test('按客户端路由:规则带 user,放在会接住这个入站的兜底规则之前;同入站别的客户端不受影响;换出口替换旧规则;删线路去掉规则', () => {
