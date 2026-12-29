@@ -70,6 +70,24 @@ test('面板上手配的规则:只点名他的能删,条件和出口对得上的
   const full = listPanelRules(db, xray, 'in-500', line(20)).find((r) => r.when.domain?.[0] === 'geosite:google')!;
   assert.deepEqual([full.own, full.takeover], [true, null]);
   assert.match(full.why, /已经有 20 条/);
+
+  // 3x-ui 3.13+ 扁平格式的 socks 出站也能识别并接管,账号密码不对同样能报出原因
+  const flatXray = {
+    outbounds: [
+      { tag: 'direct', protocol: 'freedom' },
+      { tag: 'socks-us-flat', protocol: 'socks', settings: { address: 'ISP.example.com', port: 1080, user: 'u', pass: 'p' } },
+      { tag: 'socks-bad-flat', protocol: 'socks', settings: { address: 'isp.example.com', port: 1080, user: 'u', pass: 'wrong' } },
+    ],
+    routing: {
+      rules: [
+        { type: 'field', inboundTag: ['in-500'], user: ['zhang'], domain: ['geosite:claude'], outboundTag: 'socks-us-flat' },
+        { type: 'field', inboundTag: ['in-500'], user: ['zhang'], domain: ['bad-flat.com'], outboundTag: 'socks-bad-flat' },
+      ],
+    },
+  };
+  const flatGot = listPanelRules(db, flatXray, 'in-500', line());
+  assert.deepEqual(flatGot[0].takeover, { domain: ['geosite:claude'], ip: [], port: '', network: '', to: { kind: 'socks', socks_id: us } });
+  assert.match(flatGot[1].why, /账号密码.*「us」对不上/);
 });
 
 test('实际出口标上归谁管:xui-hub 写的、手配只点名他的、多人共用的;入站兜底不标', () => {

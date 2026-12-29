@@ -56,7 +56,7 @@ test('走 SOCKS 出口:只改这一块面板(复用 / 新建入站、按客户�
   assert.equal(out.line.inbound_id, 5);
   // Xray:多了指向这个 SOCKS 的出站,规则只管 li 这个客户端、在兜底规则前面,重启过一次
   const outs = data.relay.xray.outbounds;
-  assert.deepEqual(outs[1].settings.servers[0], { address: '2.2.2.2', port: 3000, users: [{ user: 'a', pass: 'b' }] });
+  assert.deepEqual(outs[1].settings, { address: '2.2.2.2', port: 3000, user: 'a', pass: 'b' });
   assert.deepEqual(data.relay.xray.routing.rules.map((r: any) => [r.inboundTag ?? null, r.user ?? null, r.outboundTag]), [[['in-500'], ['li'], outs[1].tag], [null, null, 'direct']]);
   assert.equal(data.relay.restarts, 1);
   assert.equal(data.relay.clients[1].email, 'li');
@@ -208,7 +208,7 @@ test('SOCKS 换地址:走它的线路在各中转上改指到新出站、每块�
   // 旧出站没人用了删掉,走别的 SOCKS 的 wang-2 不动
   assert.deepEqual(tags('r1'), ['direct', 'socks-other.example.com-1080', 'socks-new.example.com-2080']);
   assert.deepEqual(rules('r1'), [['wang-2', 'socks-other.example.com-1080'], ['li', 'socks-new.example.com-2080'], ['wang', 'socks-new.example.com-2080'], [null, 'direct']]);
-  assert.deepEqual(data.r1.xray.outbounds[2].settings.servers[0], { address: 'new.example.com', port: 2080, users: [{ user: 'u2', pass: 'p2' }] });
+  assert.deepEqual(data.r1.xray.outbounds[2].settings, { address: 'new.example.com', port: 2080, user: 'u2', pass: 'p2' });
   assert.deepEqual([tags('r2'), rules('r2')], [['direct', 'socks-new.example.com-2080'], [['li', 'socks-new.example.com-2080'], [null, 'direct']]]);
   assert.deepEqual([data.r1.restarts, data.r2.restarts], [4, 2]);
 

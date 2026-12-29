@@ -999,7 +999,7 @@ test('线路原地换出口:单条换 SOCKS、整位客户换直出;UUID 不变�
     const one = await call('PUT', `/customers/${c.id}/lines/${l1.id}/exit`, { exit: { kind: 'socks', socks_id: s2 } });
     assert.equal(one.status, 200);
     assert.deepEqual([one.body.kind, one.body.exit_kind, one.body.exit_socks_id, one.body.exit_label], ['relay', 'socks', s2, 'SOCKS isp2']);
-    assert.equal(outOf(data.a, userRule(data.a, l1.email).outboundTag).settings.servers[0].address, 'isp2.example.com');
+    assert.equal(outOf(data.a, userRule(data.a, l1.email).outboundTag).settings.address, 'isp2.example.com');
     // 实际出口马上刷新
     assert.deepEqual(one.body.routes.map((h: any) => [h.to.kind, h.to.socks_id ?? null]), [['socks', s2]]);
     assert.deepEqual(restarts(), [r0[0] + 1, r0[1]]);
@@ -1175,13 +1175,22 @@ test('换出口 IP:这位客户用到旧出口的主出口和出口规则一起�
       [['relay', s2, []], ['direct', null, [`socks:${s2}`, 'block']], ['relay', s2, []]],
     );
     // 面板 a 上 isp1 的出站没人用了,删掉
-    assert.ok(!data.a.xray.outbounds.some((o: any) => o.protocol === 'socks' && o.settings.servers[0].address === 'isp1.example.com'));
+    assert.ok(!data.a.xray.outbounds.some((o: any) => o.protocol === 'socks' && o.settings.address === 'isp1.example.com'));
     assert.deepEqual(uuids(), before);
+
+    // 3x-ui 3.13+ 已有扁平 socks 出站时换出口:复用已有出站且读回核对通过,不建重复出站
+    data.a.xray.outbounds.push({ tag: 'socks-isp1.example.com-1080', protocol: 'socks', settings: { address: 'isp1.example.com', port: 1080, user: 'u', pass: 'p' } });
+    const flatSwap = await call('POST', `/customers/${c.id}/swap-exit`, { line_ids: [l1.id], from: { kind: 'socks', socks_id: s2 }, to: { kind: 'socks', socks_id: s1 } });
+    assert.deepEqual([flatSwap.status, flatSwap.body.changed, flatSwap.body.failed], [200, [l1.id], []]);
+    assert.equal(data.a.xray.outbounds.filter((o: any) => o.protocol === 'socks' && o.settings.address === 'isp1.example.com').length, 1);
+    const backSwap = await call('POST', `/customers/${c.id}/swap-exit`, { line_ids: [l1.id], from: { kind: 'socks', socks_id: s1 }, to: { kind: 'socks', socks_id: s2 } });
+    assert.deepEqual([backSwap.status, backSwap.body.changed, backSwap.body.failed], [200, [l1.id], []]);
+    assert.deepEqual(restarts(), [r0[0] + 3, r0[1]]);
 
     // isp2 → 直出:l1、l3 主出口直出,l2 的 netflix 规则改直出;两块面板各重启一次
     const d = await call('POST', `/customers/${c.id}/swap-exit`, { from: { kind: 'socks', socks_id: s2 }, to: { kind: 'direct' } });
     assert.deepEqual(d.body.changed.sort(), [l1.id, l2.id, l3.id]);
-    assert.deepEqual(restarts(), [r0[0] + 2, r0[1] + 1]);
+    assert.deepEqual(restarts(), [r0[0] + 4, r0[1] + 1]);
     lines = getCustomer(db, c.id)!.lines;
     assert.deepEqual(lines.map((l) => [l.kind, l.rules[0]?.to.kind ?? null]), [['direct', null], ['direct', 'direct'], ['direct', null]]);
 

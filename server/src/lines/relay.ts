@@ -47,11 +47,11 @@ export function prepareExit(db: DB, socksId: number): PreparedExit {
   return { server: socksServer(s), label: `SOCKS ${s.name}`, socks_id: s.id };
 }
 
-/** socks 出站连的地址和账号(地址转小写) */
+/** socks 出站连的地址和账号(地址转小写;兼容新版扁平 settings 与旧版 settings.servers) */
 export const serverOf = (o: any): ExitServer => {
   const s = decodeJson(o?.settings) ?? {};
-  const first = (s.servers ?? [])[0] ?? {};
-  const u = (first.users ?? [])[0] ?? {};
+  const first = Array.isArray(s.servers) && s.servers.length ? s.servers[0] ?? {} : s;
+  const u = Array.isArray(first.users) && first.users.length ? first.users[0] ?? {} : first;
   return { address: String(first.address ?? '').toLowerCase(), port: Number(first.port), user: String(u.user ?? ''), pass: String(u.pass ?? '') };
 };
 
@@ -71,7 +71,7 @@ export function ensureOutbound(xray: any, server: ExitServer): string {
   xray.outbounds.push({
     tag,
     protocol: 'socks',
-    settings: { servers: [{ address: server.address, port: server.port, users: server.user || server.pass ? [{ user: server.user, pass: server.pass }] : [] }] },
+    settings: { address: server.address, port: server.port, ...(server.user || server.pass ? { user: server.user, pass: server.pass } : {}) },
   });
   return tag;
 }
